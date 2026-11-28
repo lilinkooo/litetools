@@ -115,7 +115,7 @@ void ClipboardPlugin::onActivate()
         }
     }
 
-    registerHotkey();
+    applyHotkey(nullptr);
 }
 
 void ClipboardPlugin::onDeactivate()
@@ -134,6 +134,9 @@ void ClipboardPlugin::onShutdown()
     delete m_panel;
     m_panel = nullptr;
 
+    if (!m_page.isNull()) {
+        m_page->detachHost();
+    }
     m_page = nullptr;
     m_repository.reset();
 }
@@ -392,32 +395,124 @@ void ClipboardPlugin::persistSetting(const QString& key, const QVariant& value)
     }
 }
 
-void ClipboardPlugin::registerHotkey()
+bool ClipboardPlugin::applyHotkey(QString* errorMessage)
 {
+    unregisterHotkey();
+    m_hotkeyStatus.clear();
+
     litetools::plugin::IHostContext* host = hostContext();
-    if (host == nullptr || host->globalShortcut() == nullptr || m_hotkeyRegistered) {
-        return;
+    if (host == nullptr || host->globalShortcut() == nullptr) {
+        m_hotkeyStatus = QStringLiteral("宿主未提供全局快捷键服务");
+        if (errorMessage != nullptr) {
+            *errorMessage = m_hotkeyStatus;
+        }
+        return false;
+    }
+
+    if (m_hotkeySuspended) {
+        m_hotkeyStatus = QStringLiteral("编辑中：快捷键已暂停");
+        return true;
     }
 
     if (m_panelHotkey.isEmpty()) {
-        host->logger()->info(
-            QStringLiteral("未设置唤出快捷键（hotkey/panel 为空），跳过全局快捷键注册。"));
-        return;
+        m_hotkeyStatus = QStringLiteral("未设置（已禁用）");
+        host->logger()->info(QStringLiteral("唤出快捷键为空，跳过全局快捷键注册。"));
+        return true;
+    }
+
+    if (!host->globalShortcut()->isSupported()) {
+        m_hotkeyStatus = QStringLiteral("当前会话不支持全局快捷键");
+        if (errorMessage != nullptr) {
+            *errorMessage = m_hotkeyStatus;
+        }
+        host->logger()->info(QStringLiteral("当前平台不支持全局快捷键，%1 未注册。")
+                                 .arg(m_panelHotkey.toString(QKeySequence::NativeText)));
+        return false;
     }
 
     QString error;
     if (!host->globalShortcut()->registerShortcut(
             m_panelHotkey, [this]() { onHotkeyTriggered(); }, &error)) {
+        m_hotkeyStatus = QStringLiteral("注册失败：%1").arg(error);
+        if (errorMessage != nullptr) {
+            *errorMessage = error;
+        }
         host->logger()->warn(QStringLiteral("全局快捷键 %1 注册失败：%2")
-                                 .arg(m_panelHotkey.toString(QKeySequence::NativeText),
-                                      error));
-        return;
+                                 .arg(m_panelHotkey.toString(QKeySequence::NativeText), error));
+        return false;
     }
 
     m_hotkeyRegistered = true;
+    m_hotkeyStatus = QStringLiteral("已注册：%1（%2）")
+                         .arg(m_panelHotkey.toString(QKeySequence::NativeText),
+                              host->globalShortcut()->backendName());
     host->logger()->info(QStringLiteral("已注册全局快捷键 %1（后端 %2）。")
                              .arg(m_panelHotkey.toString(QKeySequence::NativeText),
                                   host->globalShortcut()->backendName()));
+    return true;
+}
+
+bool ClipboardPlugin::setPanelHotkey(const QKeySequence& sequence)
+{
+    if (sequence == m_panelHotkey && m_hotkeyRegistered) {
+        return true;
+    }
+
+    const QKeySequence previous = m_panelHotkey;
+    m_panelHotkey = sequence;
+    persistSetting(QStringLiteral("hotkey/panel"),
+                   sequence.toString(QKeySequence::PortableText));
+
+    QString failure;
+    if (applyHotkey(&failure)) {
+        return true;
+    }
+
+    // 新组合不可用：回滚到修改前的快捷键，避免用户"改一次就彻底没了"
+    m_panelHotkey = previous;
+    persistSetting(QStringLiteral("hotkey/panel"),
+                   previous.toString(QKeySequence::PortableText));
+    applyHotkey(nullptr);
+    m_hotkeyStatus = QStringLiteral("修改失败（已恢复原快捷键）：%1").arg(failure);
+
+    if (litetools::plugin::IHostContext* host = hostContext()) {
+        host->notifier()->notify(QStringLiteral("剪贴板"),
+                                 QStringLiteral("快捷键修改失败：%1").arg(failure),
+                                 litetools::plugin::NotificationLevel::Warning);
+    }
+    return false;
+}
+
+void ClipboardPlugin::setHotkeySuspended(bool suspended)
+{
+    if (m_hotkeySuspended == suspended) {
+        return;
+    }
+
+    m_hotkeySuspended = suspended;
+    applyHotkey(nullptr);
+}
+
+QKeySequence ClipboardPlugin::panelHotkey() const
+{
+    return m_panelHotkey;
+}
+
+QString ClipboardPlugin::hotkeyStatus() const
+{
+    return m_hotkeyStatus;
+}
+
+bool ClipboardPlugin::hotkeySupported() const
+{
+    litetools::plugin::IHostContext* host = hostContext();
+    return (host != nullptr) && (host->globalShortcut() != nullptr)
+           && host->globalShortcut()->isSupported();
+}
+
+void ClipboardPlugin::showQuickPanel()
+{
+    showPanel(false);
 }
 
 void ClipboardPlugin::unregisterHotkey()
@@ -449,23 +544,26 @@ void ClipboardPlugin::onHotkeyTriggered()
     showPanel();
 }
 
-void ClipboardPlugin::showPanel()
+void ClipboardPlugin::showPanel(bool allowPaste)
 {
     litetools::plugin::IHostContext* host = hostContext();
     if (host == nullptr || !m_repository) {
         return;
     }
 
+    const bool platformPaste = (host->inputInjector() != nullptr)
+                               && host->inputInjector()->isPasteSupported();
+
     if (m_panel == nullptr) {
-        const bool pasteSupported = (host->inputInjector() != nullptr)
-                                    && host->inputInjector()->isPasteSupported();
-        m_panel = new ClipboardPanel(this, pasteSupported);
+        m_panel = new ClipboardPanel(this, platformPaste && allowPaste);
         connect(m_panel, &ClipboardPanel::entryAccepted,
                 this, &ClipboardPlugin::onPanelAccepted);
     }
+    m_panel->setPasteSupported(platformPaste && allowPaste);
 
-    // 面板显示后会抢走焦点，必须先记录"唤起前的前台窗口"
-    m_panelTarget = (host->inputInjector() != nullptr)
+    // 面板显示后会抢走焦点，必须先记录"唤起前的前台窗口"；
+    // 从页面手动打开时没有外部目标窗口，只复制不粘贴。
+    m_panelTarget = (allowPaste && host->inputInjector() != nullptr)
                         ? host->inputInjector()->captureForegroundWindow()
                         : 0;
 
@@ -507,7 +605,13 @@ void ClipboardPlugin::onPanelAccepted(qint64 id, bool paste)
         return;
     }
 
-    if (m_panelTarget == 0 || !injector->restoreForegroundWindow(m_panelTarget)) {
+    if (m_panelTarget == 0) {
+        host->logger()->info(
+            QStringLiteral("面板选择：没有可粘贴的目标窗口，已仅复制。"));
+        return;
+    }
+
+    if (!injector->restoreForegroundWindow(m_panelTarget)) {
         host->logger()->warn(
             QStringLiteral("面板选择：无法恢复目标窗口焦点，已仅复制。"));
         return;

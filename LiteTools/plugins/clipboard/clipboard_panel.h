@@ -37,6 +37,9 @@ public:
     //! 重新查询并刷新列表；尽量保持原选中项
     void refresh();
 
+    //! 从页面手动打开时没有"目标窗口"，切换为仅复制模式
+    void setPasteSupported(bool supported);
+
 signals:
     //! paste=false 表示用户只要求复制（Ctrl+Enter 或平台不支持粘贴）
     void entryAccepted(qint64 id, bool paste);
@@ -49,6 +52,7 @@ private:
     void deleteCurrent();
     void togglePinCurrent();
     void moveSelection(int delta);
+    void updateHint();
     qint64 currentEntryId() const;
 
     ClipboardPageHost* m_host = nullptr;

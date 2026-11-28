@@ -75,6 +75,13 @@ public:
     bool monitoring() const override;
     void setMonitoring(bool enabled) override;
 
+    QKeySequence panelHotkey() const override;
+    bool setPanelHotkey(const QKeySequence& sequence) override;
+    void setHotkeySuspended(bool suspended) override;
+    QString hotkeyStatus() const override;
+    bool hotkeySupported() const override;
+    void showQuickPanel() override;
+
 protected:
     bool onInitialize(QString* errorMessage) override;
     void onActivate() override;
@@ -86,11 +93,10 @@ private:
     void notifyPageChanged();
     void persistSetting(const QString& key, const QVariant& value);
 
-    void registerHotkey();
+    bool applyHotkey(QString* errorMessage = nullptr);
     void unregisterHotkey();
     void onHotkeyTriggered();
-
-    void showPanel();
+    void showPanel(bool allowPaste = true);
     void hidePanel();
     void onPanelAccepted(qint64 id, bool paste);
     bool copyTextToClipboard(const QString& text);
@@ -110,6 +116,8 @@ private:
     //! 唤起快速面板的全局快捷键（设置键 hotkey/panel）
     QKeySequence m_panelHotkey;
     bool m_hotkeyRegistered = false;
+    bool m_hotkeySuspended = false;
+    QString m_hotkeyStatus;
 
     //! 由插件写剪贴板时置位，避免把自己的写入又记一条
     bool m_suppressCapture = false;

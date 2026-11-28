@@ -4,7 +4,9 @@
 
 #include <QAction>
 #include <QCheckBox>
+#include <QEvent>
 #include <QHBoxLayout>
+#include <QKeySequenceEdit>
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
@@ -34,6 +36,11 @@ ClipboardPage::ClipboardPage(ClipboardPageHost* host, QWidget* parent)
     title->setObjectName(QStringLiteral("sectionHeader"));
     headerRow->addWidget(title);
     headerRow->addStretch(1);
+
+    auto* openPanelButton = new QPushButton(QStringLiteral("打开面板"), this);
+    openPanelButton->setObjectName(QStringLiteral("textButton"));
+    openPanelButton->setCursor(Qt::PointingHandCursor);
+    headerRow->addWidget(openPanelButton);
 
     auto* clearButton = new QPushButton(QStringLiteral("清空"), this);
     clearButton->setObjectName(QStringLiteral("textButton"));
@@ -83,6 +90,35 @@ ClipboardPage::ClipboardPage(ClipboardPageHost* host, QWidget* parent)
     settingsRow->addStretch(1);
     rootLayout->addLayout(settingsRow);
 
+    auto* hotkeyRow = new QHBoxLayout();
+    hotkeyRow->setSpacing(10);
+
+    auto* hotkeyLabel = new QLabel(QStringLiteral("唤出快捷键"), this);
+    hotkeyLabel->setObjectName(QStringLiteral("mutedLabel"));
+    hotkeyRow->addWidget(hotkeyLabel);
+
+    m_hotkeyEdit = new QKeySequenceEdit(this);
+    m_hotkeyEdit->setObjectName(QStringLiteral("hotkeyEdit"));
+    m_hotkeyEdit->setMaximumWidth(180);
+    hotkeyRow->addWidget(m_hotkeyEdit);
+
+    auto* resetHotkeyButton = new QPushButton(QStringLiteral("恢复默认"), this);
+    resetHotkeyButton->setObjectName(QStringLiteral("textButton"));
+    resetHotkeyButton->setCursor(Qt::PointingHandCursor);
+    hotkeyRow->addWidget(resetHotkeyButton);
+
+    auto* disableHotkeyButton = new QPushButton(QStringLiteral("禁用"), this);
+    disableHotkeyButton->setObjectName(QStringLiteral("textButton"));
+    disableHotkeyButton->setCursor(Qt::PointingHandCursor);
+    hotkeyRow->addWidget(disableHotkeyButton);
+
+    m_hotkeyStatusLabel = new QLabel(this);
+    m_hotkeyStatusLabel->setObjectName(QStringLiteral("mutedLabel"));
+    m_hotkeyStatusLabel->setWordWrap(true);
+    hotkeyRow->addWidget(m_hotkeyStatusLabel, 1);
+
+    rootLayout->addLayout(hotkeyRow);
+
     m_searchTimer = new QTimer(this);
     m_searchTimer->setSingleShot(true);
     m_searchTimer->setInterval(200);
@@ -116,17 +152,94 @@ ClipboardPage::ClipboardPage(ClipboardPageHost* host, QWidget* parent)
             m_host->setMonitoring(checked);
         }
     });
+    connect(m_hotkeyEdit, &QKeySequenceEdit::editingFinished, this, [this]() {
+        if (m_host == nullptr) {
+            return;
+        }
+
+        QKeySequence sequence = m_hotkeyEdit->keySequence();
+        if (sequence.count() > 1) {
+            // 全局快捷键只接受单组组合键（多段序列无法注册）
+            sequence = QKeySequence(sequence[0]);
+            const QSignalBlocker blocker(m_hotkeyEdit);
+            m_hotkeyEdit->setKeySequence(sequence);
+        }
+
+        // 录制结束：恢复注册并立即应用新组合
+        m_host->setHotkeySuspended(false);
+        if (!m_host->setPanelHotkey(sequence)) {
+            const QSignalBlocker blocker(m_hotkeyEdit);
+            m_hotkeyEdit->setKeySequence(m_host->panelHotkey());
+        }
+        updateHotkeyStatus();
+    });
+    connect(resetHotkeyButton, &QPushButton::clicked, this, [this]() {
+        if (m_host == nullptr) {
+            return;
+        }
+
+        const QKeySequence defaultKey(QStringLiteral("Ctrl+Alt+V"));
+        {
+            const QSignalBlocker blocker(m_hotkeyEdit);
+            m_hotkeyEdit->setKeySequence(defaultKey);
+        }
+        m_host->setHotkeySuspended(false);
+        m_host->setPanelHotkey(defaultKey);
+        updateHotkeyStatus();
+    });
+    connect(openPanelButton, &QPushButton::clicked, this, [this]() {
+        if (m_host != nullptr) {
+            m_host->showQuickPanel();
+        }
+    });
+    connect(disableHotkeyButton, &QPushButton::clicked, this, [this]() {
+        if (m_host == nullptr) {
+            return;
+        }
+
+        {
+            const QSignalBlocker blocker(m_hotkeyEdit);
+            m_hotkeyEdit->setKeySequence(QKeySequence());
+        }
+        m_host->setHotkeySuspended(false);
+        m_host->setPanelHotkey(QKeySequence());
+        updateHotkeyStatus();
+    });
 
     if (m_host != nullptr) {
         const QSignalBlocker spinBlocker(m_maxItemsSpin);
         const QSignalBlocker duplicateBlocker(m_ignoreDuplicatesCheck);
         const QSignalBlocker monitoringBlocker(m_monitoringCheck);
+        const QSignalBlocker hotkeyBlocker(m_hotkeyEdit);
         m_maxItemsSpin->setValue(m_host->maxItems());
         m_ignoreDuplicatesCheck->setChecked(m_host->ignoreDuplicates());
         m_monitoringCheck->setChecked(m_host->monitoring());
+        m_hotkeyEdit->setKeySequence(m_host->panelHotkey());
+        m_hotkeyEdit->installEventFilter(this);
+
+        const bool hotkeySupported = m_host->hotkeySupported();
+        m_hotkeyEdit->setEnabled(hotkeySupported);
+        resetHotkeyButton->setEnabled(hotkeySupported);
+        disableHotkeyButton->setEnabled(hotkeySupported);
+        if (!hotkeySupported) {
+            const QString hint =
+                QStringLiteral("当前会话不支持全局快捷键；可用「打开面板」手动唤起。");
+            m_hotkeyEdit->setToolTip(hint);
+            resetHotkeyButton->setToolTip(hint);
+            disableHotkeyButton->setToolTip(hint);
+        }
+        updateHotkeyStatus();
     }
 
     refresh();
+}
+
+void ClipboardPage::detachHost()
+{
+    m_host = nullptr;
+    if (m_hotkeyEdit != nullptr) {
+        m_hotkeyEdit->setEnabled(false);
+    }
 }
 
 void ClipboardPage::refresh()
@@ -153,12 +266,43 @@ void ClipboardPage::refresh()
     const bool isEmpty = entries.isEmpty();
     m_list->setVisible(!isEmpty);
     m_emptyLabel->setVisible(isEmpty);
+
+    updateHotkeyStatus();
 }
 
 void ClipboardPage::showEvent(QShowEvent* event)
 {
     QWidget::showEvent(event);
+
+    if (m_host != nullptr && m_hotkeyEdit != nullptr) {
+        const QSignalBlocker blocker(m_hotkeyEdit);
+        m_hotkeyEdit->setKeySequence(m_host->panelHotkey());
+    }
+
     refresh();
+}
+
+bool ClipboardPage::eventFilter(QObject* watched, QEvent* event)
+{
+    if (watched == m_hotkeyEdit && m_host != nullptr) {
+        if (event->type() == QEvent::FocusIn) {
+            // 录制新快捷键时暂停全局注册：否则按下旧组合会直接把面板弹出来
+            m_host->setHotkeySuspended(true);
+            updateHotkeyStatus();
+        } else if (event->type() == QEvent::FocusOut) {
+            m_host->setHotkeySuspended(false);
+            updateHotkeyStatus();
+        }
+    }
+
+    return QWidget::eventFilter(watched, event);
+}
+
+void ClipboardPage::updateHotkeyStatus()
+{
+    if (m_hotkeyStatusLabel != nullptr && m_host != nullptr) {
+        m_hotkeyStatusLabel->setText(m_host->hotkeyStatus());
+    }
 }
 
 qint64 ClipboardPage::currentEntryId() const

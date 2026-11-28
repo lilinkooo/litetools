@@ -92,12 +92,8 @@ ClipboardPanel::ClipboardPanel(ClipboardPageHost* host, bool pasteSupported, QWi
     m_hintLabel = new QLabel(this);
     m_hintLabel->setObjectName(QStringLiteral("clipboardPanelHint"));
     m_hintLabel->setWordWrap(true);
-    m_hintLabel->setText(
-        m_pasteSupported
-            ? QStringLiteral("↑↓ 选择 · Enter 粘贴 · Ctrl+Enter 仅复制 · Del 删除 · Ctrl+P 置顶")
-            : QStringLiteral("↑↓ 选择 · Enter 仅复制 · Del 删除 · Ctrl+P 置顶"
-                             "（当前会话不支持自动粘贴）"));
     layout->addWidget(m_hintLabel);
+    updateHint();
 
     m_searchTimer = new QTimer(this);
     m_searchTimer->setSingleShot(true);
@@ -294,4 +290,22 @@ void ClipboardPanel::moveSelection(int delta)
     row = qBound(0, row, count - 1);
     m_list->setCurrentRow(row);
     m_list->scrollToItem(m_list->currentItem());
+}
+
+void ClipboardPanel::setPasteSupported(bool supported)
+{
+    if (m_pasteSupported == supported) {
+        return;
+    }
+    m_pasteSupported = supported;
+    updateHint();
+}
+
+void ClipboardPanel::updateHint()
+{
+    m_hintLabel->setText(
+        m_pasteSupported
+            ? QStringLiteral("↑↓ 选择 · Enter 粘贴 · Ctrl+Enter 仅复制 · Del 删除 · Ctrl+P 置顶")
+            : QStringLiteral("↑↓ 选择 · Enter 仅复制 · Del 删除 · Ctrl+P 置顶"
+                             "（没有可粘贴的目标窗口或平台不支持）"));
 }

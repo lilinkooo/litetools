@@ -6,6 +6,8 @@
 #include "clipboard_page_host.h"
 
 class QCheckBox;
+class QEvent;
+class QKeySequenceEdit;
 class QLabel;
 class QLineEdit;
 class QListWidget;
@@ -28,17 +30,27 @@ class ClipboardPage : public QWidget
 public:
     explicit ClipboardPage(ClipboardPageHost* host, QWidget* parent = nullptr);
 
+    /*!
+        \brief 插件 shutdown 时调用：断开与插件的连接。
+
+        页面控件可能比插件对象晚一步销毁（deleteLater），期间仍可能收到
+        FocusOut 等事件；detach 之后页面不再回调宿主。
+    */
+    void detachHost();
+
 public slots:
     void refresh();
 
 protected:
     void showEvent(QShowEvent* event) override;
+    bool eventFilter(QObject* watched, QEvent* event) override;
 
 private:
     void copyCurrent();
     void togglePinCurrent();
     void deleteCurrent();
     void showContextMenu(const QPoint& position);
+    void updateHotkeyStatus();
     qint64 currentEntryId() const;
 
     ClipboardPageHost* m_host = nullptr;
@@ -48,6 +60,8 @@ private:
     QSpinBox* m_maxItemsSpin = nullptr;
     QCheckBox* m_ignoreDuplicatesCheck = nullptr;
     QCheckBox* m_monitoringCheck = nullptr;
+    QKeySequenceEdit* m_hotkeyEdit = nullptr;
+    QLabel* m_hotkeyStatusLabel = nullptr;
     QTimer* m_searchTimer = nullptr;
 };
 
