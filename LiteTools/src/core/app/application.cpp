@@ -5,8 +5,11 @@
 #include "config/settings_store.h"
 #include "db/database.h"
 #include "db/migrations.h"
+#include "event/event_bus.h"
 #include "log/logger.h"
 #include "paths/app_paths.h"
+#include "plugin/host_context.h"
+#include "plugin/page_registry.h"
 #include "plugin/plugin_manager.h"
 #include "version.h"
 
@@ -23,6 +26,7 @@ namespace {
 const QString kAppCategory = QStringLiteral("lt.app");
 const QString kDbCategory = QStringLiteral("lt.db");
 const QString kPluginCategory = QStringLiteral("lt.plugin.loader");
+const QString kUiCategory = QStringLiteral("lt.ui");
 
 } // namespace
 
@@ -187,9 +191,26 @@ Application::InitResult Application::initialize(QString* errorMessage)
         }
     }
 
+    // ---------------------------------------------------------------- 事件与页面
+    // 事件总线与页面登记表必须先于插件管理器存在：HostContext 会引用它们
+    m_events = std::make_unique<EventBus>(this);
+    m_pages = std::make_unique<PageRegistry>(this);
+
     // ---------------------------------------------------------------- 插件
-    // 步骤 5：只做发现、校验、实例化与注册；initialize/activate 在步骤 6 接入。
+    // 步骤 6：扫描/加载仍在这里；initialize/activate 推迟到 startPlugins()
+    //（那时主窗口已创建，插件才能拿到 hostWindow）。
     m_plugins = std::make_unique<PluginManager>(m_paths->pluginsDir());
+    m_plugins->setPageRegistry(m_pages.get());
+    m_plugins->setHostContextFactory([this](const QString& pluginId) {
+        return std::make_unique<HostContext>(
+            pluginId,
+            m_database.get(),
+            m_events.get(),
+            m_paths->dataDir(),
+            m_hostWindow,
+            [this](const QString& pageId) { emit navigationRequested(pageId); });
+    });
+
     const PluginManager::ScanSummary pluginSummary = m_plugins->scanAndLoad();
 
     logInfo(kPluginCategory,
@@ -219,6 +240,34 @@ Application::InitResult Application::initialize(QString* errorMessage)
 int Application::exec()
 {
     return (m_app != nullptr) ? m_app->exec() : 1;
+}
+
+void Application::startPlugins(QWidget* hostWindow)
+{
+    m_hostWindow = hostWindow;
+
+    if (!m_plugins) {
+        return;
+    }
+
+    const PluginManager::ActivationSummary summary = m_plugins->initializeAndActivate();
+
+    logInfo(kPluginCategory,
+            QStringLiteral("插件初始化完成：成功 %1，失败 %2，注册页面 %3")
+                .arg(summary.initialized)
+                .arg(summary.failed)
+                .arg(summary.pages));
+
+    if (m_pages == nullptr) {
+        return;
+    }
+
+    const QList<PageRegistry::Page> pages = m_pages->pages();
+    for (const PageRegistry::Page& page : pages) {
+        logInfo(kUiCategory,
+                QStringLiteral("页面已注册：%1（%2，插件 %3）")
+                    .arg(page.descriptor.title, page.descriptor.id, page.pluginId));
+    }
 }
 
 bool Application::setUpLogging(QString* errorMessage)

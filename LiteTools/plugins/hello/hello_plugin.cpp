@@ -2,11 +2,13 @@
 
 #include "litetools/plugin/IHostContext.h"
 
+#include <QDateTime>
 #include <QFile>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QJsonParseError>
 #include <QLabel>
+#include <QVariantMap>
 
 namespace {
 
@@ -77,9 +79,34 @@ bool HelloPlugin::onInitialize(QString* errorMessage)
         return false;
     }
 
-    if (host->logger() != nullptr) {
-        host->logger()->info(
-            QStringLiteral("示例插件初始化完成（步骤 4 尚未接入加载器，本次不会被宿主调用）。"));
+    litetools::plugin::ILogger* logger = host->logger();
+    if (logger != nullptr) {
+        logger->info(QStringLiteral("示例插件初始化完成。"));
     }
+
+    // 自检：事件总线（订阅 -> 立即发布 -> 退订），用于验证宿主通信链路
+    litetools::plugin::IEventBus* bus = host->events();
+    if (bus != nullptr && logger != nullptr) {
+        const int subscriptionId = bus->subscribe(
+            QStringLiteral("hello/ping"),
+            [logger](const QString& topic, const QVariantMap& payload) {
+                logger->info(QStringLiteral("事件总线自检：%1 -> %2")
+                                 .arg(topic, payload.value(QStringLiteral("source")).toString()));
+            });
+        bus->publish(QStringLiteral("hello/ping"),
+                     {{QStringLiteral("source"), QStringLiteral("hello")}});
+        bus->unsubscribe(subscriptionId);
+    }
+
+    // 自检：插件私有存储（KV 写入后读回）
+    litetools::plugin::IStorage* storage = host->storage();
+    if (storage != nullptr && logger != nullptr) {
+        const QString now = QDateTime::currentDateTime().toString(Qt::ISODate);
+        storage->setValue(QStringLiteral("lastStartAt"), now);
+        logger->info(QStringLiteral("插件存储自检：lastStartAt=%1，数据目录=%2")
+                         .arg(storage->value(QStringLiteral("lastStartAt")).toString(),
+                              host->pluginDataDir()));
+    }
+
     return true;
 }

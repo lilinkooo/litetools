@@ -46,6 +46,9 @@ int main(int argc, char* argv[])
 
     litetools::MainWindow window;
 
+    // 主窗口就绪后再初始化/激活插件：插件在 initialize 里可能需要 hostWindow()
+    application.startPlugins(&window);
+
     // 第二个实例被启动时，把已有窗口拉到前台
     QObject::connect(&application, &litetools::Application::activationRequested,
                      &window, [&window]() {

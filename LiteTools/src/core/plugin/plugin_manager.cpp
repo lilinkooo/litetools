@@ -1,6 +1,7 @@
 #include "plugin/plugin_manager.h"
 
 #include "log/logger.h"
+#include "plugin/page_registry.h"
 
 #include "litetools/plugin/IBackgroundService.h"
 #include "litetools/plugin/IPlugin.h"
@@ -275,6 +276,7 @@ PluginManager::ScanSummary PluginManager::scanAndLoad()
 
         entry.descriptor.instance = instance;
         entry.descriptor.state = PluginState::Loaded;
+        entry.plugin = plugin;
 
         if (qobject_cast<plugin::IPageProvider*>(instance) != nullptr) {
             entry.descriptor.capabilities.append(QStringLiteral("pages"));
@@ -304,12 +306,107 @@ PluginManager::ScanSummary PluginManager::scanAndLoad()
     return summary;
 }
 
+void PluginManager::setHostContextFactory(HostContextFactory factory)
+{
+    m_contextFactory = std::move(factory);
+}
+
+void PluginManager::setPageRegistry(PageRegistry* registry)
+{
+    m_pageRegistry = registry;
+}
+
+PluginManager::ActivationSummary PluginManager::initializeAndActivate()
+{
+    ActivationSummary summary;
+
+    if (!m_contextFactory) {
+        logError(kLogCategory,
+                 QStringLiteral("未设置宿主上下文工厂，插件无法初始化。"));
+        return summary;
+    }
+
+    for (Entry& entry : m_entries) {
+        if (entry.descriptor.state != PluginState::Loaded || entry.plugin == nullptr) {
+            continue;
+        }
+
+        entry.context = m_contextFactory(entry.descriptor.id);
+        QString error;
+        if (!entry.plugin->initialize(entry.context.get(), &error)) {
+            logWarn(kLogCategory,
+                    QStringLiteral("插件初始化失败：%1（%2）")
+                        .arg(entry.descriptor.id, error));
+            // 契约：initialize 失败时宿主立即 shutdown，并在之后丢弃该插件
+            entry.plugin->shutdown();
+            entry.context.reset();
+            entry.descriptor.state = PluginState::Failed;
+            entry.descriptor.errorMessage = error;
+            ++summary.failed;
+            continue;
+        }
+
+        entry.descriptor.state = PluginState::Initialized;
+        entry.plugin->activate();
+        entry.descriptor.state = PluginState::Active;
+        ++summary.initialized;
+
+        if (m_pageRegistry != nullptr) {
+            auto* provider = qobject_cast<plugin::IPageProvider*>(entry.descriptor.instance);
+            if (provider != nullptr) {
+                const int before = m_pageRegistry->pages().size();
+                m_pageRegistry->registerProvider(entry.descriptor.id, provider);
+                summary.pages += m_pageRegistry->pages().size() - before;
+            }
+        }
+
+        emit pluginInitialized(entry.descriptor.id);
+
+        logInfo(kLogCategory,
+                QStringLiteral("插件已激活：%1（%2），页面插件：%3")
+                    .arg(entry.descriptor.metadata.name,
+                         entry.descriptor.id,
+                         m_pageRegistry != nullptr ? QStringLiteral("是") : QStringLiteral("否")));
+    }
+
+    return summary;
+}
+
+void PluginManager::shutdownAll()
+{
+    for (auto it = m_entries.rbegin(); it != m_entries.rend(); ++it) {
+        Entry& entry = *it;
+        if (entry.plugin == nullptr) {
+            continue;
+        }
+
+        if (entry.descriptor.state == PluginState::Active) {
+            entry.plugin->deactivate();
+            entry.descriptor.state = PluginState::Deactivated;
+            emit pluginDeactivated(entry.descriptor.id);
+        }
+
+        if (entry.descriptor.state == PluginState::Initialized
+            || entry.descriptor.state == PluginState::Deactivated) {
+            if (m_pageRegistry != nullptr) {
+                m_pageRegistry->unregisterPlugin(entry.descriptor.id);
+            }
+            entry.plugin->shutdown();
+            entry.context.reset();
+            entry.descriptor.state = PluginState::Loaded;
+        }
+    }
+}
+
 void PluginManager::unloadAll()
 {
+    shutdownAll();
+
     for (auto it = m_entries.rbegin(); it != m_entries.rend(); ++it) {
         Entry& entry = *it;
 
         entry.descriptor.instance = nullptr;
+        entry.plugin = nullptr;
         if (!entry.loader) {
             continue;
         }

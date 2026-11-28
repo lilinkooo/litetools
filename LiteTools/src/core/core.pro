@@ -37,8 +37,11 @@ HEADERS += \
     config/settings_store.h \
     db/database.h \
     db/migrations.h \
+    event/event_bus.h \
     log/logger.h \
     paths/app_paths.h \
+    plugin/host_context.h \
+    plugin/page_registry.h \
     plugin/plugin_manager.h
 
 SOURCES += \
@@ -48,6 +51,9 @@ SOURCES += \
     config/settings_store.cpp \
     db/database.cpp \
     db/migrations.cpp \
+    event/event_bus.cpp \
     log/logger.cpp \
     paths/app_paths.cpp \
+    plugin/host_context.cpp \
+    plugin/page_registry.cpp \
     plugin/plugin_manager.cpp

@@ -55,14 +55,19 @@ public:
     */
     bool resetAll();
 
+    /*!
+        \brief 值编码工具（公开给插件存储复用）。
+
+        格式为 `<类型前缀>:<载荷>`，用于在 SQLite 中保住 QVariant 的具体类型。
+    */
+    static QString encodeValue(const QVariant& value);
+    static QVariant decodeValue(const QString& text);
+
 signals:
     //! 单个键变化；key 为空表示整体重置
     void valueChanged(const QString& key);
 
 private:
-    static QString encodeValue(const QVariant& value);
-    static QVariant decodeValue(const QString& text);
-
     bool writeToDatabase(const QString& key, const QVariant& value);
 
     Database* m_database = nullptr;

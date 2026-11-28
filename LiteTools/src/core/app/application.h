@@ -7,11 +7,14 @@
 #include <memory>
 
 class QApplication;
+class QWidget;
 
 namespace litetools {
 
 class AppPaths;
 class Database;
+class EventBus;
+class PageRegistry;
 class PluginManager;
 class SettingsStore;
 class SingleInstance;
@@ -46,6 +49,14 @@ public:
     //! 进入事件循环，返回进程退出码
     int exec();
 
+    /*!
+        \brief 主窗口创建后调用：把宿主窗口交给插件，执行 initialize -> activate。
+
+        放在窗口创建之后而不是 initialize() 里，是因为插件初始化通常需要
+        `hostWindow()`（挂父窗口、接 UI 事件），而窗口属于 ui 层。
+    */
+    void startPlugins(QWidget* hostWindow);
+
     //! 设置存储（始终非空；数据库不可用时为仅内存模式）
     SettingsStore* settings() const { return m_settings.get(); }
 
@@ -55,12 +66,18 @@ public:
     //! 插件管理器（初始化成功后非空）
     PluginManager* plugins() const { return m_plugins.get(); }
 
+    EventBus* events() const { return m_events.get(); }
+    PageRegistry* pages() const { return m_pages.get(); }
+
     //! 是否处于降级模式（日志或数据库不可用）
     bool isDegraded() const { return m_degraded; }
 
 signals:
     //! 第二次启动的实例请求激活窗口
     void activationRequested();
+
+    //! 插件请求切换到某个页面（步骤 9 由导航栏处理）
+    void navigationRequested(const QString& pageId);
 
 private:
     //! 安装日志；失败不致命，但要记录并降级
@@ -71,8 +88,11 @@ private:
     std::unique_ptr<AppPaths> m_paths;
     std::unique_ptr<Database> m_database;
     std::unique_ptr<SettingsStore> m_settings;
+    std::unique_ptr<EventBus> m_events;
+    std::unique_ptr<PageRegistry> m_pages;
     std::unique_ptr<PluginManager> m_plugins;
     std::unique_ptr<SingleInstance> m_instance;
+    QWidget* m_hostWindow = nullptr;
     bool m_loggerInstalled = false;
     bool m_degraded = false;
 };

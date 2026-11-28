@@ -7,20 +7,32 @@
 #include <QString>
 #include <QStringList>
 
+#include <functional>
 #include <memory>
 #include <vector>
 
+#include "litetools/plugin/IHostContext.h"
 #include "litetools/plugin/plugin_metadata.h"
 
 class QPluginLoader;
+class QWidget;
 
 namespace litetools {
 
-//! 插件生命周期状态（步骤 5 只推进到 Loaded；initialize/activate 在步骤 6 接入）
+namespace plugin {
+class IPlugin;
+}
+
+class PageRegistry;
+
+//! 插件生命周期状态
 enum class PluginState {
     Discovered,  //!< 已发现，尚未实例化
     Loaded,      //!< 已实例化，等待 initialize()
-    Failed       //!< 加载失败（原因见 errorMessage）
+    Initialized, //!< initialize() 成功
+    Active,      //!< activate() 后（导航可用、后台服务运行）
+    Deactivated, //!< 已 deactivate()，等待 shutdown()
+    Failed       //!< 加载或初始化失败
 };
 
 //! 已加载插件的运行期描述
@@ -48,26 +60,23 @@ struct PluginLoadError
 };
 
 /*!
-    \brief 插件扫描、校验、加载与注册。
+    \brief 插件扫描、校验、加载、初始化、激活、注册与卸载。
 
-    处理流程（对应 ADR-0002 §4）：
+    全流程（ADR-0002 §4）：
 
-        扫描目录 -> 预读静态元数据（不实例化）
-                 -> IID / 结构 / apiVersion 校验
-                 -> 重复 id 校验
-                 -> 依赖检查（传递性） + 拓扑排序
-                 -> 按序实例化 -> 能力探测 -> 注册
+        扫描 -> 预读元数据 -> IID/结构/apiVersion 校验 -> 重复 id
+             -> 依赖检查 + 拓扑排序 -> 实例化 -> initialize() -> activate()
+             -> 页面注册
 
-    设计要点：
+    阶段划分：
 
-      · 元数据校验阶段**不加载插件代码**，非法插件在 instance() 之前就被拒绝；
-      · 单个插件失败不影响其它插件，错误汇总在 rejectedPlugins()；
-      · 加载顺序由依赖决定、同级按 id 字典序，保证多次启动结果一致；
-      · Linux 上给 loader 设置 PreventUnloadHint，避免 dlclose 引发的退出期崩溃；
-        Windows 保持可卸载能力（步骤 7 的启用/禁用会用到）。
+      · `scanAndLoad()`：只到 Loaded，不碰宿主上下文；
+      · `initializeAndActivate()`：由宿主在设置页/主窗口就绪后调用，
+        为每个插件创建 HostContext 并推进到 Active；
+      · `shutdownAll()` / `unloadAll()`：逆序停用并卸载。
 
-    \note 步骤 5 不调用 IPlugin::initialize()：宿主上下文（IHostContext）
-          在步骤 6 落地后才会真正初始化并激活插件。
+    \note Linux 上给 loader 设置 PreventUnloadHint，避免 dlclose 引发的退出期崩溃；
+          Windows 保持可卸载能力（步骤 7 的启用/禁用会用到）。
 */
 class PluginManager : public QObject
 {
@@ -76,18 +85,37 @@ class PluginManager : public QObject
 public:
     struct ScanSummary
     {
-        int candidates = 0; //!< 候选动态库数量
-        int loaded = 0;     //!< 成功实例化并注册
-        int rejected = 0;   //!< 被拒绝
+        int candidates = 0;
+        int loaded = 0;
+        int rejected = 0;
     };
+
+    struct ActivationSummary
+    {
+        int initialized = 0;
+        int failed = 0;
+        int pages = 0;
+    };
+
+    //! 为指定插件创建宿主上下文；由 Application 注入（含日志/事件/存储/宿主窗口）
+    using HostContextFactory =
+        std::function<std::unique_ptr<plugin::IHostContext>(const QString& pluginId)>;
 
     explicit PluginManager(QString pluginDirectory, QObject* parent = nullptr);
     ~PluginManager() override;
 
-    //! 清空并按当前目录重新扫描；可重复调用
     ScanSummary scanAndLoad();
 
-    //! 卸载全部插件（Windows 真正 unload；Linux 保持映射直到进程退出）
+    void setHostContextFactory(HostContextFactory factory);
+    void setPageRegistry(PageRegistry* registry);
+
+    //! 对全部 Loaded 插件执行 initialize -> activate，并登记页面
+    ActivationSummary initializeAndActivate();
+
+    //! 逆序 deactivate -> shutdown，并移除页面登记（可重复调用）
+    void shutdownAll();
+
+    //! 先 shutdownAll，再卸载库（Windows 真卸载；Linux 保持映射）
     void unloadAll();
 
     QList<PluginDescriptor> descriptors() const;
@@ -96,6 +124,8 @@ public:
 
 signals:
     void pluginLoaded(const QString& pluginId);
+    void pluginInitialized(const QString& pluginId);
+    void pluginDeactivated(const QString& pluginId);
     void pluginRejected(const QString& filePath, const QString& reason);
 
 private:
@@ -103,6 +133,8 @@ private:
     {
         PluginDescriptor descriptor;
         std::unique_ptr<QPluginLoader> loader;
+        plugin::IPlugin* plugin = nullptr;
+        std::unique_ptr<plugin::IHostContext> context;
     };
 
     void reject(const QString& filePath, const QString& pluginId, const QString& reason);
@@ -111,6 +143,9 @@ private:
     std::vector<Entry> m_entries;
     QMap<QString, int> m_indexById;
     QList<PluginLoadError> m_errors;
+
+    HostContextFactory m_contextFactory;
+    PageRegistry* m_pageRegistry = nullptr;
 };
 
 } // namespace litetools
