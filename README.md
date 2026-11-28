@@ -3,8 +3,9 @@
 跨平台（Windows / Linux）通用桌面工具集合。基于 **Qt 5.14.2 Widgets**，qmake 多模块工程，
 插件化扩展（`QPluginLoader` + 统一接口 + 纯头文件 SDK）。
 
-> **当前进度：步骤 2 —— 工程骨架。**
-> 只包含可编译的占位窗口、模块划分与构建脚本；主题、插件系统、工具插件均未实现。
+> **当前进度：插件体系与首个工具（剪贴板历史）已就位，正在做"常驻 + 快速唤起"。**
+> 已完成：多模块骨架、日志与存储、主题、插件契约与启停、剪贴板历史页、打包脚本、托盘常驻；
+> 进行中：全局快捷键唤起剪贴板面板、选中即粘贴到前台窗口。
 > 构建与运行由使用者执行，仓库内不做"已验证可运行"的声明。
 
 ## 目录
@@ -95,6 +96,13 @@ LiteTools_x64/plugins/
 程序目录不可写时（例如装在 Program Files）会自动回退到用户目录并在日志中告警；
 `--portable` 或 `portable.marker` 可强制就地模式（不可写则直接报错）。
 
+### 托盘与后台常驻
+
+- 标题栏关闭 / 最小化默认把窗口隐藏到托盘，进程与剪贴板监听继续运行；
+- 左键单击托盘图标恢复窗口；右键菜单可切换这两个行为，或退出程序；
+- 托盘不可用的桌面（如未安装扩展的 GNOME）自动退回"关闭即退出"，
+  不会出现"窗口没了、也没有入口"的情况。
+
 ### 命令行参数（当前阶段）
 
 | 参数 | 作用 |
@@ -132,6 +140,21 @@ LiteTools_x64/plugins/
 - 模板：`templates/plugin-template/`
 - 完整指南：[docs/插件开发指南.md](docs/插件开发指南.md)
 - 参考实现：`LiteTools/plugins/hello/`（最小契约）、`LiteTools/plugins/clipboard/`（真实工具）
+
+## 打包
+
+```powershell
+# Windows：windeployqt + 插件 + zip（可选 -MakeInstaller 生成 Inno Setup 安装包）
+.\scripts\package-windows.ps1
+```
+
+```bash
+# Linux：linuxdeploy + linuxdeploy-plugin-qt -> AppImage
+./scripts/package-linux.sh
+```
+
+产物在仓库根 `dist/`（git 忽略），版本号取自 `LiteTools/src/core/version.h`。
+依赖与干净环境验证清单见 [docs/04-构建与运行约定.md](docs/04-构建与运行约定.md) §9。
 
 ## 文档
 

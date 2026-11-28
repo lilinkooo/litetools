@@ -1,20 +1,25 @@
 #include "main_window.h"
 
+#include "config/settings_store.h"
 #include "nav/side_nav.h"
 #include "page_ids.h"
 #include "pages/plugin_management_page.h"
 #include "plugin/page_registry.h"
 #include "theme/theme_manager.h"
+#include "tray/system_tray.h"
 #include "widgets/toast.h"
 #include "window/resize_grip.h"
 #include "window/title_bar.h"
 
+#include <QCloseEvent>
+#include <QDebug>
 #include <QEvent>
 #include <QHBoxLayout>
 #include <QIcon>
 #include <QLabel>
 #include <QResizeEvent>
 #include <QStackedWidget>
+#include <QTimer>
 #include <QVBoxLayout>
 
 #ifdef Q_OS_WIN
@@ -35,11 +40,13 @@ constexpr int kResizeCorner = 10;
 MainWindow::MainWindow(PageRegistry* pages,
                        PluginManager* plugins,
                        ThemeManager* theme,
+                       SettingsStore* settings,
                        QWidget* parent)
     : QMainWindow(parent)
     , m_pages(pages)
     , m_plugins(plugins)
     , m_theme(theme)
+    , m_settings(settings)
 {
     setWindowFlags(Qt::Window | Qt::FramelessWindowHint);
     setWindowTitle(QStringLiteral("LiteTools"));
@@ -61,6 +68,10 @@ MainWindow::MainWindow(PageRegistry* pages,
     rebuildNavigation();
     createResizeGrips();
     updateWindowState();
+
+    m_trayHintShown = (m_settings != nullptr)
+                      && m_settings->value(QStringLiteral("ui/trayHintShown"), false).toBool();
+    createTray();
 }
 
 MainWindow::~MainWindow() = default;
@@ -104,6 +115,58 @@ void MainWindow::buildUi()
     });
     connect(m_titleBar, &TitleBar::closeRequested, this, &QWidget::close);
     connect(m_nav, &SideNav::pageActivated, this, &MainWindow::activatePage);
+}
+
+void MainWindow::createTray()
+{
+    m_tray = new SystemTray(m_settings, this);
+
+    if (!m_tray->isAvailable()) {
+        // 没有托盘宿主时保持原有语义：关闭窗口 = 退出程序。
+        // 绝不能只隐藏窗口，否则用户没有任何入口把程序叫回来。
+        qWarning().noquote()
+            << QStringLiteral("[LiteTools] 当前桌面没有可用的系统托盘，"
+                              "关闭窗口将直接退出。");
+        return;
+    }
+
+    connect(m_tray, &SystemTray::showWindowRequested, this, &MainWindow::showFromTray);
+    connect(m_tray, &SystemTray::quitRequested, this, &MainWindow::quitRequested);
+    m_tray->show();
+}
+
+bool MainWindow::hasSystemTray() const
+{
+    return (m_tray != nullptr) && m_tray->isAvailable();
+}
+
+void MainWindow::hideToTray(const QString& hint)
+{
+    if (m_tray == nullptr || !m_tray->isAvailable()) {
+        return;
+    }
+
+    hide();
+
+    // 只提示一次：告诉用户"窗口还在后台"，避免以为程序已经被关掉。
+    if (!m_trayHintShown) {
+        m_trayHintShown = true;
+        if (m_settings != nullptr) {
+            m_settings->setValue(QStringLiteral("ui/trayHintShown"), true);
+        }
+        m_tray->showBalloon(QStringLiteral("LiteTools"), hint);
+    }
+}
+
+void MainWindow::showFromTray()
+{
+    if (isMinimized()) {
+        setWindowState(windowState() & ~Qt::WindowMinimized);
+    }
+
+    showNormal();
+    raise();
+    activateWindow();
 }
 
 void MainWindow::rebuildNavigation()
@@ -214,9 +277,40 @@ QWidget* MainWindow::createPlaceholderPage(const QString& text)
 void MainWindow::changeEvent(QEvent* event)
 {
     if (event->type() == QEvent::WindowStateChange) {
+        if (isMinimized() && m_tray != nullptr && m_tray->isAvailable()
+            && m_tray->minimizeToTray()) {
+            // 等这次状态切换彻底结束再隐藏：在事件处理中直接 hide()
+            // 会让部分窗口管理器把窗口重新显示出来。
+            QTimer::singleShot(0, this, [this]() {
+                if (isVisible() && isMinimized()) {
+                    hideToTray(QStringLiteral("程序已最小化到托盘，"
+                                              "左键单击托盘图标可恢复窗口。"));
+                }
+            });
+        }
         updateWindowState();
     }
     QMainWindow::changeEvent(event);
+}
+
+void MainWindow::closeEvent(QCloseEvent* event)
+{
+    const bool trayReady = (m_tray != nullptr) && m_tray->isAvailable();
+
+    if (trayReady && m_tray->closeToTray()) {
+        // 关闭只隐藏：剪贴板监听等后台服务必须继续运行。
+        event->ignore();
+        hideToTray(QStringLiteral("程序仍在后台运行，左键单击托盘图标可恢复窗口。"));
+        return;
+    }
+
+    QMainWindow::closeEvent(event);
+
+    if (trayReady) {
+        // 有托盘时装配层会关闭 quitOnLastWindowClosed，这里显式退出，
+        // 保证用户取消勾选"关闭窗口时隐藏到托盘"后仍是"关闭即退出"。
+        emit quitRequested();
+    }
 }
 
 void MainWindow::resizeEvent(QResizeEvent* event)
