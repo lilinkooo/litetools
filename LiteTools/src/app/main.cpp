@@ -48,10 +48,13 @@ int main(int argc, char* argv[])
         return 1;
     }
 
-    litetools::MainWindow window;
+    litetools::MainWindow window(application.pages(), application.theme());
 
-    // 主窗口就绪后再初始化/激活插件：插件在 initialize 里可能需要 hostWindow()
-    application.startPlugins(&window);
+    // 插件通知 -> 主窗口 Toast（先连接，插件初始化期间发出的通知才不会丢）
+    QObject::connect(&application, &litetools::Application::notificationRequested,
+                     &window, [&window](const QString& title, const QString& message, int level) {
+                         window.showToast(title, message, level);
+                     });
 
     // 第二个实例被启动时，把已有窗口拉到前台
     QObject::connect(&application, &litetools::Application::activationRequested,
@@ -60,6 +63,9 @@ int main(int argc, char* argv[])
                          window.raise();
                          window.activateWindow();
                      });
+
+    // 主窗口就绪后再初始化/激活插件：插件在 initialize 里可能需要 hostWindow()
+    application.startPlugins(&window);
 
     window.show();
 

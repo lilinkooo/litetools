@@ -282,13 +282,17 @@ private:
 };
 
 // ---------------------------------------------------------------------------
-// 通知：步骤 9 的 Toast 之前的占位实现，写入宿主日志
+// 通知：转发给宿主（UI 层负责以 Toast 呈现），无处理器时退回日志
 // ---------------------------------------------------------------------------
-class NotifierStub final : public plugin::INotifier
+class NotifierBridge final : public plugin::INotifier
 {
 public:
-    explicit NotifierStub(QString pluginId)
+    using Handler = std::function<void(const QString&, const QString&,
+                                       plugin::NotificationLevel)>;
+
+    NotifierBridge(QString pluginId, Handler handler)
         : m_pluginId(std::move(pluginId))
+        , m_handler(std::move(handler))
     {
     }
 
@@ -296,6 +300,11 @@ public:
                 const QString& message,
                 plugin::NotificationLevel level) override
     {
+        if (m_handler) {
+            m_handler(title, message, level);
+            return;
+        }
+
         LogLevel mapped = LogLevel::Info;
         switch (level) {
         case plugin::NotificationLevel::Info:    mapped = LogLevel::Info; break;
@@ -309,6 +318,7 @@ public:
 
 private:
     QString m_pluginId;
+    Handler m_handler;
 };
 
 } // namespace
@@ -319,7 +329,9 @@ HostContext::HostContext(QString pluginId,
                          ThemeManager* themeManager,
                          const QString& dataRoot,
                          QWidget* hostWindow,
-                         std::function<void(const QString&)> navigationHandler)
+                         std::function<void(const QString&)> navigationHandler,
+                         std::function<void(const QString&, const QString&,
+                                            plugin::NotificationLevel)> notificationHandler)
     : m_pluginId(std::move(pluginId))
     , m_hostWindow(hostWindow)
     , m_navigationHandler(std::move(navigationHandler))
@@ -328,7 +340,7 @@ HostContext::HostContext(QString pluginId,
     m_logger = std::make_unique<PluginLogger>(m_pluginId);
     m_storage = std::make_unique<PluginStorage>(m_pluginId, database);
     m_theme = std::make_unique<ThemeAccessImpl>(themeManager);
-    m_notifier = std::make_unique<NotifierStub>(m_pluginId);
+    m_notifier = std::make_unique<NotifierBridge>(m_pluginId, std::move(notificationHandler));
 
     m_pluginDataDir = QDir(dataRoot).filePath(QStringLiteral("plugins/") + m_pluginId);
     if (!QDir().mkpath(m_pluginDataDir)) {

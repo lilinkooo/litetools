@@ -27,6 +27,32 @@ QLabel#placeholderLabel {
     font-size: @font-xl;
 }
 
+QLabel#navHeader {
+    color: @text-muted;
+    background-color: transparent;
+}
+
+QLabel#navEmpty {
+    color: @text-muted;
+    background-color: transparent;
+}
+
+QLabel#pagePlaceholder {
+    color: @text-secondary;
+    background-color: transparent;
+    font-size: @font-lg;
+}
+
+QLabel#toastTitle {
+    color: @text-primary;
+    background-color: transparent;
+}
+
+QLabel#toastMessage {
+    color: @text-secondary;
+    background-color: transparent;
+}
+
 QToolTip {
     background-color: @bg-elevated;
     color: @text-primary;

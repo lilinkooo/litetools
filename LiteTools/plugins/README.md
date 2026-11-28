@@ -9,7 +9,8 @@
 |---|---|
 | 步骤 4（已完成） | `hello`：验证插件契约能编译（实现 `IPlugin` + `IPageProvider`） |
 | 步骤 5（已实现，待验证） | `PluginManager`：扫描 `LiteTools_x64/plugins/`、校验 IID/apiVersion/依赖/重复 id、实例化并注册；**尚未 initialize/activate** |
-| 步骤 6（已实现，待验证） | `HostContext` / `EventBus` / `PageRegistry`：插件 initialize → activate，页面完成注册（导航 UI 在步骤 9） |
+| 步骤 6（已实现） | `HostContext` / `EventBus` / `PageRegistry`：插件 initialize → activate，页面完成注册 |
+| 步骤 9（已实现，待验证） | 主窗口框架：无边框窗口、侧边导航、页面懒加载、Toast；`hello` 页面可在导航中打开 |
 | 步骤 10 | `clipboard` 真实工具插件 |
 
 ## 一个插件工程的最小结构

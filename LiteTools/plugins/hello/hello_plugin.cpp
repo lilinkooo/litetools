@@ -108,5 +108,12 @@ bool HelloPlugin::onInitialize(QString* errorMessage)
                               host->pluginDataDir()));
     }
 
+    // 自检：宿主通知通道（应当以 Toast 出现在主窗口底部）
+    if (host->notifier() != nullptr) {
+        host->notifier()->notify(QStringLiteral("示例插件"),
+                                 QStringLiteral("初始化完成，可从左侧导航打开页面。"),
+                                 litetools::plugin::NotificationLevel::Success);
+    }
+
     return true;
 }

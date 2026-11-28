@@ -41,7 +41,9 @@ public:
                 ThemeManager* themeManager,
                 const QString& dataRoot,
                 QWidget* hostWindow,
-                std::function<void(const QString&)> navigationHandler);
+                std::function<void(const QString&)> navigationHandler,
+                std::function<void(const QString&, const QString&, plugin::NotificationLevel)>
+                    notificationHandler);
     ~HostContext() override;
 
     int hostApiVersion() const override;

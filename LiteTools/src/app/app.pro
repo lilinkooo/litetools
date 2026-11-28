@@ -34,6 +34,10 @@ RESOURCES += ../../resources/resources.qrc
 win32 {
     LIBS += $$BIN_DIR/litetools_ui.lib $$BIN_DIR/litetools_core.lib
     PRE_TARGETDEPS += $$BIN_DIR/litetools_core.lib $$BIN_DIR/litetools_ui.lib
+
+    # ui 里的无边框窗口用到 Win32 API（MonitorFromWindow / GetMonitorInfoW），
+    # 二者在 user32 中；静态库本身不做链接，必须由最终 exe 声明。
+    LIBS += -luser32
 } else {
     LIBS += -L$$BIN_DIR -llitetools_ui -llitetools_core
     PRE_TARGETDEPS += $$BIN_DIR/liblitetools_core.a $$BIN_DIR/liblitetools_ui.a

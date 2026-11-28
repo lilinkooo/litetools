@@ -1,8 +1,8 @@
 # ============================================================================
-# litetools_ui —— 窗口与自绘控件（静态库）
+# litetools_ui —— 主窗口、导航与自绘控件（静态库）
 #
-# 步骤 2 只有 MainWindow 占位；步骤 8/9 加入主题、无边框窗口、导航与控件库。
-# 依赖：core（步骤 8 起使用 ThemeManager / IconService）
+# 依赖 core：使用 PageRegistry（页面登记）与 ThemeManager（令牌）。
+# 不依赖 Application：窗口只认"数据与主题"，由 main 负责装配。
 # ============================================================================
 
 QT += core gui widgets
@@ -10,16 +10,29 @@ QT += core gui widgets
 TEMPLATE = lib
 CONFIG  += staticlib
 
-# 必须在引用 BIN_DIR 之前 include：BIN_DIR 在 common.pri 中定义
+# 必须在引用 BIN_DIR 之前 include
 include(../../common.pri)
+include(../../src/pluginsdk/pluginsdk.pri)
 
 TARGET  = litetools_ui
 DESTDIR = $$BIN_DIR
 
-INCLUDEPATH += $$PWD
+INCLUDEPATH += \
+    $$PWD \
+    $$PWD/../core
 
 HEADERS += \
-    main_window.h
+    main_window.h \
+    nav/side_nav.h \
+    widgets/icon_button.h \
+    widgets/toast.h \
+    window/resize_grip.h \
+    window/title_bar.h
 
 SOURCES += \
-    main_window.cpp
+    main_window.cpp \
+    nav/side_nav.cpp \
+    widgets/icon_button.cpp \
+    widgets/toast.cpp \
+    window/resize_grip.cpp \
+    window/title_bar.cpp

@@ -83,6 +83,9 @@ signals:
     //! 插件请求切换到某个页面（步骤 9 由导航栏处理）
     void navigationRequested(const QString& pageId);
 
+    //! 插件请求显示提示（level: 0=Info 1=Success 2=Warning 3=Error）
+    void notificationRequested(const QString& title, const QString& message, int level);
+
 private:
     //! 安装日志；失败不致命，但要记录并降级
     bool setUpLogging(QString* errorMessage);

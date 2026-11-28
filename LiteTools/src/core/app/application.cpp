@@ -266,7 +266,11 @@ Application::InitResult Application::initialize(QString* errorMessage)
             m_theme.get(),
             m_paths->dataDir(),
             m_hostWindow,
-            [this](const QString& pageId) { emit navigationRequested(pageId); });
+            [this](const QString& pageId) { emit navigationRequested(pageId); },
+            [this](const QString& title, const QString& message,
+                   plugin::NotificationLevel level) {
+                emit notificationRequested(title, message, static_cast<int>(level));
+            });
     });
 
     const PluginManager::ScanSummary pluginSummary = m_plugins->scanAndLoad();
