@@ -12,6 +12,9 @@ namespace {
 constexpr int kBatchSize = 128;
 constexpr qint64 kProgressIntervalMs = 120;
 
+//! 结果推送的时间阈值：即使没攒够 kBatchSize 也要把已有命中送出去
+constexpr qint64 kBatchFlushIntervalMs = 120;
+
 /*!
     \brief 文件名匹配。
 
@@ -185,6 +188,19 @@ void FileSearchTask::run()
     qint64 lastReport = 0;
 
     QList<FileSearchHit> batch;
+    qint64 lastBatchFlush = 0;
+
+    // 两个触发条件取其一：攒够一批，或者距离上次推送已超过阈值。
+    // 只按数量攒批会让"大目录里偶尔命中几条"的搜索一直空着列表，
+    // 用户以为程序没反应，所以补一个按时间的刷新。
+    const auto flushBatch = [this, &batch, &lastBatchFlush, &clock]() {
+        if (batch.isEmpty()) {
+            return;
+        }
+        emit batchReady(m_searchId, batch);
+        batch.clear();
+        lastBatchFlush = clock.elapsed();
+    };
 
     while (!stack.isEmpty() && !canceled && !truncated) {
         if (m_cancel.load()) {
@@ -242,9 +258,9 @@ void FileSearchTask::run()
                 batch.append(entry);
                 ++matched;
 
-                if (batch.size() >= kBatchSize) {
-                    emit batchReady(m_searchId, batch);
-                    batch.clear();
+                if (batch.size() >= kBatchSize
+                    || clock.elapsed() - lastBatchFlush >= kBatchFlushIntervalMs) {
+                    flushBatch();
                 }
 
                 if (matched >= maxResults) {
@@ -257,13 +273,14 @@ void FileSearchTask::run()
             if (elapsed - lastReport >= kProgressIntervalMs) {
                 lastReport = elapsed;
                 emit progressChanged(m_searchId, scanned, matched, elapsed);
+
+                // 命中稀疏时进度在动、列表却是空的；这里顺带把半批送出去
+                flushBatch();
             }
         }
     }
 
-    if (!batch.isEmpty()) {
-        emit batchReady(m_searchId, batch);
-    }
+    flushBatch();
 
     const qint64 elapsed = clock.elapsed();
     emit progressChanged(m_searchId, scanned, matched, elapsed);
