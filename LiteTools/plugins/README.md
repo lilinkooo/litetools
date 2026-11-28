@@ -1,27 +1,34 @@
-# plugins/ —— 插件工程目录（预留）
+# plugins/ —— 插件工程目录
 
-本目录用于存放可独立构建的插件工程（每个插件一个子目录）。
+本目录存放可独立构建的插件工程（每个插件一个子目录），由 `plugins/plugins.pro`
+汇总，并已接入根工程 `LiteTools.pro` 的 `SUBDIRS`。
 
-**当前状态**：步骤 2 只建立目录，尚未接入根工程。
+## 当前状态
 
-- 步骤 4 落地 `src/pluginsdk/` 的接口头文件；
-- 步骤 5 实现 `PluginManager`（扫描 `bin/plugins/`）；
-- 步骤 6 在本目录加入 `hello` 示例插件，并新建 `plugins/plugins.pro`
-  （`TEMPLATE = subdirs`），同时把 `plugins` 加入根 `LiteTools.pro` 的 `SUBDIRS`；
-- 步骤 10 加入 `clipboard` 插件。
+| 步骤 | 内容 |
+|---|---|
+| 步骤 4（已完成） | `hello`：只验证插件契约能编译（实现 `IPlugin` + `IPageProvider`）；**宿主尚未加载** |
+| 步骤 5 | 实现 `PluginManager`（扫描 `LiteTools_x64/plugins/`、校验 IID/apiVersion/依赖、启停） |
+| 步骤 6 | 宿主上下文与事件总线接入，`hello` 页面出现在导航 |
+| 步骤 10 | `clipboard` 真实工具插件 |
 
-## 一个插件工程的最小要求
+## 一个插件工程的最小结构
 
 ```
 plugins/<name>/
-├─ <name>.pro          # TEMPLATE = lib; CONFIG += plugin c++17
-│                      # DESTDIR = $$BIN_DIR/plugins
-│                      # include(../../common.pri)
-│                      # include(../../src/pluginsdk/pluginsdk.pri)
-├─ <name>_plugin.h/.cpp
-├─ metadata.json       # 静态元数据，被 Q_PLUGIN_METADATA 引用
-└─ *.qrc               # 插件自有资源（图标等）
+├─ <name>.pro            # TEMPLATE = lib; CONFIG += plugin
+│                        # include(../../common.pri)
+│                        # include(../../src/pluginsdk/pluginsdk.pri)
+│                        # DESTDIR = $$BIN_DIR/plugins
+├─ <name>_plugin.h/.cpp  # QObject + PluginBase + 可选能力接口
+├─ metadata.json         # 静态元数据（Q_PLUGIN_METADATA 引用）
+└─ <name>.qrc            # 可选：把 metadata.json 编进资源，供运行期读取
 ```
 
-约定与红线见 [docs/adr/0002-plugin-abi.md](../docs/adr/0002-plugin-abi.md)：
-插件只依赖 Qt 与 `pluginsdk`，**禁止** include 宿主实现头文件。
+## 红线
+
+- 插件**只能** include `src/pluginsdk/` 与 Qt 头文件；不得 include `src/core/`、`src/ui/`。
+- 插件不链接宿主库；宿主重构不得要求插件重新编译（ABI 变更除外，需提升 apiVersion）。
+- 元数据以 `metadata.json` 为唯一真来源，`metadata()` 应读取同一份内容。
+
+详见 [docs/adr/0002-plugin-abi.md](../docs/adr/0002-plugin-abi.md)。
