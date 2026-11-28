@@ -248,3 +248,7 @@ Makefile*
 *.Debug
 *.Release
 docs/
+
+# 例外：上面 VisualStudio 段落的 [Ll]og/ 规则会误伤源码目录 src/core/log
+!LiteTools/src/core/log/
+!LiteTools/src/core/log/**
