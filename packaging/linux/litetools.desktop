@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=LiteTools
+Comment=Cross-platform desktop tool collection
+Exec=LiteTools
+Icon=litetools
+Terminal=false
+Categories=Utility;
+StartupNotify=true
