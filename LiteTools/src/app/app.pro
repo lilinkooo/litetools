@@ -5,7 +5,7 @@
 # 任何业务初始化都应放进 core（Application 或对应服务），不要写在这里。
 # ============================================================================
 
-QT += core gui widgets
+QT += core gui widgets sql network
 
 TEMPLATE = app
 TARGET   = LiteTools

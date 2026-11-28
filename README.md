@@ -31,12 +31,12 @@ LiteTools/                 # 仓库根（当前目录）
 
 | 项 | Windows | Linux |
 |---|---|---|
-| Qt | 5.14.2，模块 `core gui widgets`（后续步骤加 `sql`、`svg`） | 同左 |
+| Qt | 5.14.2，模块 `core gui widgets sql network`（步骤 8 再加 `svg`） | 同左 |
 | 编译器 | MSVC 2017 15.9+ / 2019，x64 | GCC 9+ |
 | 构建 | `qmake` + `jom` 或 `nmake` | `qmake` + `make` |
 
-后续依赖（步骤 3 起）：**spdlog 1.12.x（header-only）**，放到 `dependence/spdlog/include/spdlog/`。
-`dependence/` 已在 `.gitignore` 中，不随仓库分发。
+后续依赖（步骤 3 起）：**spdlog 1.17.0（header-only）**，已放在 `dependence/spdlog/include/spdlog/`。
+`dependence/` 已在 `.gitignore` 中，不随仓库分发（新环境需按 `docs/04` 重新放置）。
 
 ## 构建
 

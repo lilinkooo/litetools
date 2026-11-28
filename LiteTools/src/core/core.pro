@@ -1,28 +1,50 @@
 # ============================================================================
 # litetools_core —— 宿主服务实现（静态库）
 #
-# 这一步（步骤 2）只有 Application 与版本信息；
-# 步骤 3 起加入 paths / config / db / log，步骤 5 起加入 plugin。
+# 本步骤（步骤 3）包含：
+#   paths/    运行目录（XDG / %APPDATA%）
+#   log/      spdlog 日志 + Qt 消息桥接
+#   db/       SQLite 连接封装与版本化迁移
+#   config/   SettingsStore（SQLite + 内存缓存）
+#   app/      启动编排、命令行、单实例
 #
 # 约束：core 不得依赖 ui（窗口属于 ui 层），也不得包含任何插件实现。
 # ============================================================================
 
-QT += core gui widgets
+QT += core gui widgets sql network
 
 TEMPLATE = lib
 CONFIG  += staticlib
 
-# 必须在引用 BIN_DIR 之前 include：BIN_DIR 在 common.pri 中定义
+# 必须在引用 BIN_DIR 之前 include：BIN_DIR / LT_DEPS_DIR 在 common.pri 中定义
 include(../../common.pri)
 
 TARGET  = litetools_core
 DESTDIR = $$BIN_DIR
 
 INCLUDEPATH += $$PWD
+INCLUDEPATH += $$LT_DEPS_DIR/spdlog/include
+
+# 不要自己定义 SPDLOG_HEADER_ONLY：spdlog 的 common.h 在未定义
+# SPDLOG_COMPILED_LIB 时已经定义了它，重复定义会触发 C4005 宏重定义警告。
 
 HEADERS += \
     version.h \
-    app/application.h
+    app/application.h \
+    app/command_line.h \
+    app/single_instance.h \
+    config/settings_store.h \
+    db/database.h \
+    db/migrations.h \
+    log/logger.h \
+    paths/app_paths.h
 
 SOURCES += \
-    app/application.cpp
+    app/application.cpp \
+    app/command_line.cpp \
+    app/single_instance.cpp \
+    config/settings_store.cpp \
+    db/database.cpp \
+    db/migrations.cpp \
+    log/logger.cpp \
+    paths/app_paths.cpp

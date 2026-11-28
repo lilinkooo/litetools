@@ -4,39 +4,72 @@
 #include <QObject>
 #include <QString>
 
+#include <memory>
+
 class QApplication;
 
 namespace litetools {
 
+class AppPaths;
+class Database;
+class SettingsStore;
+class SingleInstance;
+struct CommandLineOptions;
+
 /*!
     \brief 宿主启动编排。
 
-    只处理"应用级"初始化：元信息、样式基线，以及后续步骤加入的
-    日志 / 配置 / 数据库 / 插件管理器（步骤 3 起逐步接入）。
+    初始化顺序（任何一步失败都要能说清楚原因，见 docs/adr/0003）：
 
-    \note 不创建主窗口。窗口属于 src/ui，由 src/app 负责装配，
-          core 对 ui 零依赖，保证模块边界单向。
+        应用元信息 -> 命令行 -> 路径 -> 日志 -> 单实例 -> 数据库/迁移 -> 设置
+
+    \note 本类不创建主窗口：窗口属于 src/ui，由 src/app 装配，
+          core 对 ui 零依赖。
 */
 class Application : public QObject
 {
     Q_OBJECT
 
 public:
+    enum class InitResult {
+        Ok,             //!< 正常启动
+        AlreadyRunning, //!< 已有实例，已请求其激活窗口，本进程应直接退出
+        Failed          //!< 初始化失败，errorMessage 说明原因
+    };
+
     explicit Application(QApplication* app, QObject* parent = nullptr);
+    ~Application() override;
 
-    /*!
-        \brief 初始化应用级设施。
-
-        \param errorMessage 非空时写回失败原因（可直接展示给用户）
-        \return 成功返回 true；失败时调用方应退出，不要带病运行
-    */
-    bool initialize(QString* errorMessage = nullptr);
+    InitResult initialize(QString* errorMessage = nullptr);
 
     //! 进入事件循环，返回进程退出码
     int exec();
 
+    //! 设置存储（始终非空；数据库不可用时为仅内存模式）
+    SettingsStore* settings() const { return m_settings.get(); }
+
+    //! 路径集合（初始化成功后非空）
+    const AppPaths* paths() const { return m_paths.get(); }
+
+    //! 是否处于降级模式（日志或数据库不可用）
+    bool isDegraded() const { return m_degraded; }
+
+signals:
+    //! 第二次启动的实例请求激活窗口
+    void activationRequested();
+
 private:
+    //! 安装日志；失败不致命，但要记录并降级
+    bool setUpLogging(QString* errorMessage);
+
     QApplication* m_app = nullptr;
+    std::unique_ptr<CommandLineOptions> m_options;
+    std::unique_ptr<AppPaths> m_paths;
+    std::unique_ptr<Database> m_database;
+    std::unique_ptr<SettingsStore> m_settings;
+    std::unique_ptr<SingleInstance> m_instance;
+    bool m_loggerInstalled = false;
+    bool m_degraded = false;
 };
 
 } // namespace litetools

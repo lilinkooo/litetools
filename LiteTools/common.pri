@@ -10,6 +10,10 @@ DEFINES += QT_DEPRECATED_WARNINGS
 # 本文件位于 <repo>/LiteTools/common.pri，故上一级的 LiteTools_x64/ 即仓库根产物目录。
 BIN_DIR = $$clean_path($$PWD/../LiteTools_x64)
 
+# 第三方依赖根目录（spdlog 等），与工程目录同级、位于仓库根。
+# 依赖不入库（.gitignore 已忽略 dependence/），获取方式见 docs/04。
+LT_DEPS_DIR = $$clean_path($$PWD/../dependence)
+
 # 单一配置构建。
 # Windows 上 qmake 默认 debug_and_release=true，会生成 Makefile.Debug 与
 # Makefile.Release 并共用同一个 DESTDIR_TARGET；一旦 Debug/Release 混链，

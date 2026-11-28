@@ -10,19 +10,19 @@
 /*!
     \brief 程序入口。
 
-    这里只做三件事：
+    只做四件事：
       1. 设置高 DPI 基线（必须在 QApplication 构造之前）；
       2. 创建 QApplication；
-      3. 交给 Application 做应用级初始化，然后装上主窗口、进入事件循环。
+      3. 交给 Application 做应用级初始化；
+      4. 装配主窗口并进入事件循环。
 
-    业务初始化不进 main，统一收敛到 Application，便于后续步骤加入
-    日志、配置、数据库与插件管理器时不改入口。
+    业务初始化不进 main，统一收敛到 Application。
 */
 int main(int argc, char* argv[])
 {
 #if QT_VERSION < QT_VERSION_CHECK(6, 0, 0)
     // Qt 5：高 DPI 需要显式开启。PassThrough 保留分数缩放，
-    // 避免 125% / 150% 缩放下控件被四舍五入成"半像素"而发虚。
+    // 避免 125% / 150% 缩放下控件被四舍五入而发虚。
     QCoreApplication::setAttribute(Qt::AA_EnableHighDpiScaling);
     QCoreApplication::setAttribute(Qt::AA_UseHighDpiPixmaps);
     QGuiApplication::setHighDpiScaleFactorRoundingPolicy(
@@ -33,12 +33,27 @@ int main(int argc, char* argv[])
 
     litetools::Application application(&app);
     QString error;
-    if (!application.initialize(&error)) {
-        qWarning().noquote() << QStringLiteral("[LiteTools] 初始化失败：") << error;
+    const litetools::Application::InitResult result = application.initialize(&error);
+
+    if (result == litetools::Application::InitResult::AlreadyRunning) {
+        // 已通知既有实例，本进程无需再显示窗口
+        return 0;
+    }
+    if (result == litetools::Application::InitResult::Failed) {
+        qCritical().noquote() << QStringLiteral("[LiteTools] 启动失败：") << error;
         return 1;
     }
 
     litetools::MainWindow window;
+
+    // 第二个实例被启动时，把已有窗口拉到前台
+    QObject::connect(&application, &litetools::Application::activationRequested,
+                     &window, [&window]() {
+                         window.showNormal();
+                         window.raise();
+                         window.activateWindow();
+                     });
+
     window.show();
 
     return application.exec();

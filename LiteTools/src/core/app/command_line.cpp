@@ -1,0 +1,67 @@
+#include "app/command_line.h"
+
+#include <QCommandLineOption>
+#include <QCommandLineParser>
+#include <QCoreApplication>
+#include <QStringList>
+
+namespace litetools {
+
+bool parseCommandLine(CommandLineOptions* options, QString* errorMessage)
+{
+    if (options == nullptr) {
+        if (errorMessage != nullptr) {
+            *errorMessage = QStringLiteral("内部错误：命令行解析结果指针为空。");
+        }
+        return false;
+    }
+
+    QCommandLineParser parser;
+    parser.setApplicationDescription(
+        QStringLiteral("LiteTools —— 跨平台通用桌面工具集合"));
+    const QCommandLineOption helpOption = parser.addHelpOption();
+    const QCommandLineOption versionOption = parser.addVersionOption();
+
+    const QCommandLineOption verboseOption(
+        QStringLiteral("verbose"),
+        QStringLiteral("输出调试级别的日志"));
+    const QCommandLineOption portableOption(
+        QStringLiteral("portable"),
+        QStringLiteral("便携模式：数据与日志放在可执行文件旁的 data/ 目录"));
+    const QCommandLineOption resetConfigOption(
+        QStringLiteral("reset-config"),
+        QStringLiteral("启动前清空本地设置（插件启用状态等不受影响）"));
+    const QCommandLineOption dataDirOption(
+        QStringLiteral("data-dir"),
+        QStringLiteral("覆盖数据目录（测试用）"),
+        QStringLiteral("path"));
+
+    parser.addOption(verboseOption);
+    parser.addOption(portableOption);
+    parser.addOption(resetConfigOption);
+    parser.addOption(dataDirOption);
+
+    if (!parser.parse(QCoreApplication::arguments())) {
+        if (errorMessage != nullptr) {
+            *errorMessage = parser.errorText();
+        }
+        return false;
+    }
+
+    // 这两个分支会打印并退出进程，属于命令行工具的标准行为
+    if (parser.isSet(helpOption)) {
+        parser.showHelp(0);
+    }
+    if (parser.isSet(versionOption)) {
+        parser.showVersion();
+    }
+
+    options->verbose = parser.isSet(verboseOption);
+    options->portable = parser.isSet(portableOption);
+    options->resetConfig = parser.isSet(resetConfigOption);
+    options->dataDir = parser.value(dataDirOption);
+
+    return true;
+}
+
+} // namespace litetools

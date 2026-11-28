@@ -231,6 +231,10 @@ build/
 bin/
 dependence/
 
+# 依赖归档（spdlog 等下载包，解压后无需入库）
+*.zip
+*.7z
+
 # 运行时数据（SQLite 与日志，随平台放到用户目录；此处兜底便携模式）
 *.db
 *.db-wal
