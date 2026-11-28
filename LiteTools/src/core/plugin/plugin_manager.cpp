@@ -328,8 +328,10 @@ PluginManager::ScanSummary PluginManager::scanAndLoad()
         if (qobject_cast<plugin::IPageProvider*>(instance) != nullptr) {
             entry.descriptor.capabilities.append(QStringLiteral("pages"));
         }
-        if (qobject_cast<plugin::ISettingsPageProvider*>(instance) != nullptr) {
+        if (auto* settingsProvider =
+                qobject_cast<plugin::ISettingsPageProvider*>(instance)) {
             entry.descriptor.capabilities.append(QStringLiteral("settings"));
+            entry.descriptor.settingsProvider = settingsProvider;
         }
         if (qobject_cast<plugin::IBackgroundService*>(instance) != nullptr) {
             entry.descriptor.capabilities.append(QStringLiteral("background"));
@@ -510,13 +512,37 @@ void PluginManager::shutdownAll()
             }
             entry.plugin->shutdown();
             entry.context.reset();
+            entry.descriptor.settingsProvider = nullptr;
             entry.descriptor.state = PluginState::Loaded;
         }
     }
 }
 
-void PluginManager::unloadAll()
+QList<PluginManager::SettingsProvider> PluginManager::settingsProviders() const
 {
+    QList<SettingsProvider> result;
+
+    for (const Entry& entry : m_entries) {
+        plugin::ISettingsPageProvider* provider = entry.descriptor.settingsProvider;
+        if (provider == nullptr) {
+            continue;
+        }
+        if (entry.descriptor.state != PluginState::Active) {
+            continue;
+        }
+
+        SettingsProvider item;
+        item.pluginId = entry.descriptor.id;
+        item.pluginName = entry.descriptor.metadata.name;
+        item.title = provider->title();
+        item.provider = provider;
+        result.append(item);
+    }
+
+    return result;
+}
+
+void PluginManager::unloadAll(){
     shutdownAll();
     m_runtimeStarted = false;
 

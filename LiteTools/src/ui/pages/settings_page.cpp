@@ -2,8 +2,11 @@
 
 #include "config/settings_store.h"
 #include "paths/app_paths.h"
+#include "plugin/plugin_manager.h"
 #include "theme/theme_manager.h"
 #include "version.h"
+
+#include "litetools/plugin/ISettingsPageProvider.h"
 
 #include <QCheckBox>
 #include <QComboBox>
@@ -47,11 +50,13 @@ QLabel* makeDescription(const QString& text, QWidget* parent)
 
 SettingsPage::SettingsPage(SettingsStore* settings,
                            ThemeManager* theme,
+                           PluginManager* plugins,
                            const AppPaths* paths,
                            QWidget* parent)
     : QWidget(parent)
     , m_settings(settings)
     , m_theme(theme)
+    , m_plugins(plugins)
     , m_paths(paths)
 {
     setObjectName(QStringLiteral("settingsPage"));
@@ -83,6 +88,7 @@ SettingsPage::SettingsPage(SettingsStore* settings,
     containerLayout->addWidget(buildAppearanceSection());
     containerLayout->addWidget(buildTraySection());
     containerLayout->addWidget(buildPluginSection());
+    containerLayout->addWidget(buildPluginSettingsSection());
     containerLayout->addWidget(buildPathsSection());
     containerLayout->addWidget(buildAboutSection());
     containerLayout->addWidget(buildResetSection());
@@ -90,6 +96,14 @@ SettingsPage::SettingsPage(SettingsStore* settings,
 
     scrollArea->setWidget(container);
     rootLayout->addWidget(scrollArea, 1);
+
+    // 插件启停会改变"谁能提供设置页"：停用时立即重建（见头文件关于生命周期的说明）
+    if (m_plugins != nullptr) {
+        connect(m_plugins, &PluginManager::pluginDeactivated, this,
+                &SettingsPage::rebuildPluginSettings);
+        connect(m_plugins, &PluginManager::pluginInitialized, this,
+                &SettingsPage::rebuildPluginSettings);
+    }
 }
 
 QWidget* SettingsPage::buildAppearanceSection()
@@ -214,6 +228,82 @@ QWidget* SettingsPage::buildPluginSection()
 #endif
 
     return section;
+}
+
+QWidget* SettingsPage::buildPluginSettingsSection()
+{
+    auto* section = new QWidget(this);
+    auto* layout = new QVBoxLayout(section);
+    layout->setContentsMargins(0, 0, 0, 0);
+    layout->setSpacing(8);
+
+    layout->addWidget(makeSectionTitle(QStringLiteral("插件设置"), section));
+    layout->addWidget(makeDescription(
+        QStringLiteral("以下分页由插件自己提供（实现 ISettingsPageProvider）。"
+                       "停用插件后对应分区会立即消失。"),
+        section));
+
+    m_pluginSettingsLayout = new QVBoxLayout();
+    m_pluginSettingsLayout->setContentsMargins(0, 0, 0, 0);
+    m_pluginSettingsLayout->setSpacing(10);
+    layout->addLayout(m_pluginSettingsLayout);
+
+    m_pluginSettingsEmpty =
+        makeDescription(QStringLiteral("当前没有插件提供设置页。"), section);
+    layout->addWidget(m_pluginSettingsEmpty);
+
+    rebuildPluginSettings();
+    return section;
+}
+
+void SettingsPage::rebuildPluginSettings()
+{
+    if (m_pluginSettingsLayout == nullptr) {
+        return;
+    }
+
+    // 同步删除而不是 deleteLater：插件停用信号发出时插件本体还活着，
+    // 此刻销毁控件是安全的；延迟到事件循环则可能晚于 plugin->shutdown()。
+    while (QLayoutItem* item = m_pluginSettingsLayout->takeAt(0)) {
+        delete item->widget();
+        delete item;
+    }
+
+    const QList<PluginManager::SettingsProvider> providers =
+        (m_plugins != nullptr) ? m_plugins->settingsProviders()
+                               : QList<PluginManager::SettingsProvider>();
+
+    if (m_pluginSettingsEmpty != nullptr) {
+        m_pluginSettingsEmpty->setVisible(providers.isEmpty());
+    }
+
+    for (const PluginManager::SettingsProvider& item : providers) {
+        if (item.provider == nullptr) {
+            continue;
+        }
+
+        auto* card = new QFrame(this);
+        card->setObjectName(QStringLiteral("card"));
+
+        auto* cardLayout = new QVBoxLayout(card);
+        cardLayout->setContentsMargins(14, 12, 14, 12);
+        cardLayout->setSpacing(8);
+
+        auto* title = new QLabel(item.title.isEmpty() ? item.pluginName : item.title, card);
+        title->setObjectName(QStringLiteral("pluginName"));
+        cardLayout->addWidget(title);
+
+        auto* hint = new QLabel(QStringLiteral("来自插件 %1").arg(item.pluginName), card);
+        hint->setObjectName(QStringLiteral("mutedLabel"));
+        cardLayout->addWidget(hint);
+
+        QWidget* settingsWidget = item.provider->createSettingsPage(card);
+        if (settingsWidget != nullptr) {
+            cardLayout->addWidget(settingsWidget);
+        }
+
+        m_pluginSettingsLayout->addWidget(card);
+    }
 }
 
 QWidget* SettingsPage::createPathRow(const QString& title,

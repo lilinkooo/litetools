@@ -2,17 +2,20 @@
 
 #include "litetools/plugin/IHostContext.h"
 
+#include <QCheckBox>
 #include <QDateTime>
 #include <QFile>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QJsonParseError>
 #include <QLabel>
+#include <QVBoxLayout>
 #include <QVariantMap>
 
 namespace {
 
 const QString kPageId = QStringLiteral("hello");
+const QString kShowStartupToastKey = QStringLiteral("showStartupToast");
 
 /*!
     从 qrc 读取与 Q_PLUGIN_METADATA 同一份 metadata.json。
@@ -69,6 +72,60 @@ QWidget* HelloPlugin::createPage(const QString& pageId, QWidget* parent)
     return label;
 }
 
+// ---------------------------------------------------------------------------
+// ISettingsPageProvider：在宿主「设置」页里贡献一个分区
+// ---------------------------------------------------------------------------
+
+QString HelloPlugin::title() const
+{
+    return QStringLiteral("示例插件设置");
+}
+
+QString HelloPlugin::iconName() const
+{
+    return QString();
+}
+
+QWidget* HelloPlugin::createSettingsPage(QWidget* parent)
+{
+    auto* page = new QWidget(parent);
+    auto* layout = new QVBoxLayout(page);
+    layout->setContentsMargins(0, 0, 0, 0);
+    layout->setSpacing(6);
+
+    auto* description = new QLabel(
+        QStringLiteral("这里演示插件如何把自己的设置项接进宿主的设置页："
+                       "控件由插件创建，取值走 IStorage，宿主不关心具体内容。"),
+        page);
+    description->setObjectName(QStringLiteral("mutedLabel"));
+    description->setWordWrap(true);
+    layout->addWidget(description);
+
+    litetools::plugin::IHostContext* host = hostContext();
+    litetools::plugin::IStorage* storage =
+        (host != nullptr) ? host->storage() : nullptr;
+
+    bool showToast = true;
+    if (storage != nullptr) {
+        showToast = storage->value(kShowStartupToastKey, true).toBool();
+    }
+
+    auto* check = new QCheckBox(QStringLiteral("启动时显示提示（Toast）"), page);
+    check->setChecked(showToast);
+    layout->addWidget(check);
+
+    // 只写存储，不立刻弹提示：这个开关描述的是"下次启动"的行为
+    connect(check, &QCheckBox::toggled, page, [this](bool enabled) {
+        litetools::plugin::IHostContext* current = hostContext();
+        if (current == nullptr || current->storage() == nullptr) {
+            return;
+        }
+        current->storage()->setValue(kShowStartupToastKey, enabled);
+    });
+
+    return page;
+}
+
 bool HelloPlugin::onInitialize(QString* errorMessage)
 {
     litetools::plugin::IHostContext* host = hostContext();
@@ -108,8 +165,10 @@ bool HelloPlugin::onInitialize(QString* errorMessage)
                               host->pluginDataDir()));
     }
 
-    // 自检：宿主通知通道（应当以 Toast 出现在主窗口底部）
-    if (host->notifier() != nullptr) {
+    // 自检：宿主通知通道（应当以 Toast 出现在主窗口底部；可在设置页关闭）
+    const bool showToast = (storage == nullptr)
+                           || storage->value(kShowStartupToastKey, true).toBool();
+    if (showToast && host->notifier() != nullptr) {
         host->notifier()->notify(QStringLiteral("示例插件"),
                                  QStringLiteral("初始化完成，可从左侧导航打开页面。"),
                                  litetools::plugin::NotificationLevel::Success);

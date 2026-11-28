@@ -21,6 +21,7 @@ namespace litetools {
 
 namespace plugin {
 class IPlugin;
+class ISettingsPageProvider;
 }
 
 class PageRegistry;
@@ -48,6 +49,14 @@ struct PluginDescriptor
 
     //! 探测到的可选能力：pages / settings / background
     QStringList capabilities;
+
+    /*!
+        \brief 设置页提供者（未实现 ISettingsPageProvider 时为 nullptr）。
+
+        只在插件 Active 期间有效；shutdownAll() 会把它清空，
+        因此宿主必须在停用插件时同步销毁对应的设置控件。
+    */
+    plugin::ISettingsPageProvider* settingsProvider = nullptr;
 
     //! 插件根对象；归 QPluginLoader 所有，本类不负责释放
     QObject* instance = nullptr;
@@ -153,6 +162,24 @@ public:
     QList<PluginDescriptor> descriptors() const;
     const PluginDescriptor* descriptor(const QString& id) const;
     QList<PluginLoadError> rejectedPlugins() const;
+
+    //! 一个插件提供的设置页描述
+    struct SettingsProvider
+    {
+        QString pluginId;
+        QString pluginName;
+        QString title;
+        plugin::ISettingsPageProvider* provider = nullptr;
+    };
+
+    /*!
+        \brief 当前处于 Active 且实现了 ISettingsPageProvider 的插件。
+
+        \note 返回的 provider 指针只在插件 Active 期间有效；
+              宿主在 pluginDeactivated 信号里必须同步销毁已创建的设置控件
+              （此时插件仍存活，控件析构是安全的）。
+    */
+    QList<SettingsProvider> settingsProviders() const;
 
     //! 插件目录（供管理界面展示 / 打开）
     QString pluginDirectory() const { return m_pluginDirectory; }

@@ -366,7 +366,7 @@ void MainWindow::activatePage(const QString& pageId)
     }
 
     if (page == nullptr && pageId == QLatin1String(kSettingsPageId)) {
-        auto* settings = new SettingsPage(m_settings, m_theme, m_paths, m_stack);
+        auto* settings = new SettingsPage(m_settings, m_theme, m_plugins, m_paths, m_stack);
         connect(settings, &SettingsPage::notifyRequested, this,
                 [this](const QString& title, const QString& message, int level) {
                     showToast(title, message, level);
