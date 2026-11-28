@@ -2,6 +2,7 @@
 
 #include "log/logger.h"
 #include "plugin/page_registry.h"
+#include "plugin/plugin_state_store.h"
 
 #include "litetools/plugin/IBackgroundService.h"
 #include "litetools/plugin/IPlugin.h"
@@ -163,19 +164,39 @@ PluginManager::ScanSummary PluginManager::scanAndLoad()
         candidates.push_back(std::move(candidate));
     }
 
+    // ---------------------------------------------------------------- 启用状态
+    // 被禁用的插件不加载代码（启动更快、也不会跑后台服务），但仍生成描述项，
+    // 供后续管理界面展示与重新启用。
+    QSet<QString> disabledIds;
+    if (m_stateStore != nullptr) {
+        for (auto it = acceptedById.constBegin(); it != acceptedById.constEnd(); ++it) {
+            if (!m_stateStore->isEnabled(it.key())) {
+                disabledIds.insert(it.key());
+            }
+        }
+    }
+
+    QMap<QString, int> enabledById = acceptedById;
+    for (const QString& id : disabledIds) {
+        enabledById.remove(id);
+    }
+
     // ---------------------------------------------------------------- 依赖
     // 重复直到稳定：A 依赖 B、B 又缺依赖时，A 也要一起被拒绝
     bool changed = true;
     while (changed) {
         changed = false;
-        for (auto it = acceptedById.begin(); it != acceptedById.end();) {
+        for (auto it = enabledById.begin(); it != enabledById.end();) {
             const Candidate& candidate = candidates.at(it.value());
             QString missingId;
+            bool missingBecauseDisabled = false;
             for (const QString& dependency : candidate.metadata.dependencies) {
-                if (!acceptedById.contains(dependency)) {
-                    missingId = dependency;
-                    break;
+                if (enabledById.contains(dependency)) {
+                    continue;
                 }
+                missingId = dependency;
+                missingBecauseDisabled = disabledIds.contains(dependency);
+                break;
             }
 
             if (missingId.isEmpty()) {
@@ -184,8 +205,10 @@ PluginManager::ScanSummary PluginManager::scanAndLoad()
             }
 
             reject(candidate.filePath, candidate.metadata.id,
-                   QStringLiteral("缺少依赖插件：%1").arg(missingId));
-            it = acceptedById.erase(it);
+                   missingBecauseDisabled
+                       ? QStringLiteral("依赖插件已被禁用：%1").arg(missingId)
+                       : QStringLiteral("缺少依赖插件：%1").arg(missingId));
+            it = enabledById.erase(it);
             changed = true;
         }
     }
@@ -194,7 +217,7 @@ PluginManager::ScanSummary PluginManager::scanAndLoad()
     // 用 Kahn 算法：剩余入度不为 0 的节点处于环中
     QMap<QString, int> inDegree;
     QMap<QString, QStringList> dependents; // 依赖 -> 依赖它的插件
-    for (auto it = acceptedById.constBegin(); it != acceptedById.constEnd(); ++it) {
+    for (auto it = enabledById.constBegin(); it != enabledById.constEnd(); ++it) {
         const Candidate& candidate = candidates.at(it.value());
         inDegree.insert(it.key(), candidate.metadata.dependencies.size());
         for (const QString& dependency : candidate.metadata.dependencies) {
@@ -228,16 +251,38 @@ PluginManager::ScanSummary PluginManager::scanAndLoad()
     for (const QString& id : loadOrder) {
         ordered.insert(id);
     }
-    for (auto it = acceptedById.constBegin(); it != acceptedById.constEnd(); ++it) {
+    for (auto it = enabledById.constBegin(); it != enabledById.constEnd(); ++it) {
         if (!ordered.contains(it.key())) {
             reject(candidates.at(it.value()).filePath, it.key(),
                    QStringLiteral("依赖关系存在环，无法确定加载顺序"));
         }
     }
 
+    // ---------------------------------------------------------------- 禁用插件登记
+    // 只登记元数据，不实例化（不把禁用插件的代码映射进进程）
+    QStringList disabledList = disabledIds.values();
+    disabledList.sort();
+    for (const QString& id : disabledList) {
+        const Candidate& candidate = candidates.at(acceptedById.value(id));
+
+        Entry entry;
+        entry.descriptor.filePath = candidate.filePath;
+        entry.descriptor.id = id;
+        entry.descriptor.metadata = candidate.metadata;
+        entry.descriptor.state = PluginState::Disabled;
+
+        m_indexById.insert(id, static_cast<int>(m_entries.size()));
+        m_entries.push_back(std::move(entry));
+
+        ++summary.disabled;
+        logInfo(kLogCategory,
+                QStringLiteral("插件已被禁用，跳过加载：%1（%2）")
+                    .arg(candidate.metadata.name, id));
+    }
+
     // ---------------------------------------------------------------- 实例化
     for (const QString& id : loadOrder) {
-        const int index = acceptedById.value(id);
+        const int index = enabledById.value(id);
         Candidate& candidate = candidates.at(index);
 
         Entry entry;
@@ -246,10 +291,12 @@ PluginManager::ScanSummary PluginManager::scanAndLoad()
         entry.descriptor.metadata = candidate.metadata;
         entry.loader = std::move(candidate.loader);
 
-#ifndef Q_OS_WIN
-        // Linux：dlclose 会触发静态对象/TLS 析构，历史上有崩溃案例；
-        // 保持库映射直到进程退出，禁用只做逻辑停用（步骤 7）。
-        entry.loader->setLoadHints(QLibrary::PreventUnloadHint);
+#if defined(Q_OS_LINUX)
+        // Linux：dlclose 会触发静态对象/TLS 析构，历史上有崩溃案例。
+        // 默认保持库映射；只有显式允许（plugins/allowUnloadOnLinux）才放开。
+        if (!m_allowUnloadOnLinux) {
+            entry.loader->setLoadHints(QLibrary::PreventUnloadHint);
+        }
 #endif
 
         QObject* instance = entry.loader->instance();
@@ -316,6 +363,75 @@ void PluginManager::setPageRegistry(PageRegistry* registry)
     m_pageRegistry = registry;
 }
 
+void PluginManager::setStateStore(PluginStateStore* store)
+{
+    m_stateStore = store;
+}
+
+void PluginManager::setAllowUnloadOnLinux(bool allow)
+{
+    m_allowUnloadOnLinux = allow;
+}
+
+bool PluginManager::setPluginEnabled(const QString& pluginId,
+                                     bool enabled,
+                                     QString* errorMessage)
+{
+    if (pluginId.isEmpty()) {
+        if (errorMessage != nullptr) {
+            *errorMessage = QStringLiteral("插件 id 为空。");
+        }
+        return false;
+    }
+    if (m_stateStore == nullptr) {
+        if (errorMessage != nullptr) {
+            *errorMessage = QStringLiteral("插件状态存储不可用，无法切换启用状态。");
+        }
+        return false;
+    }
+
+    QString version;
+    if (const PluginDescriptor* existing = descriptor(pluginId)) {
+        version = existing->metadata.version;
+    }
+
+    m_stateStore->setEnabled(pluginId, enabled, version);
+
+    // 全量重建：插件之间存在依赖，增量启停难以保持状态一致；
+    // 当前插件规模下这个代价可以接受，也避免"禁用后仍残留页面/线程"。
+    rescan();
+
+    if (!enabled) {
+        logInfo(kLogCategory, QStringLiteral("插件已禁用：%1").arg(pluginId));
+        return true;
+    }
+
+    const PluginDescriptor* refreshed = descriptor(pluginId);
+    if (refreshed == nullptr || refreshed->state == PluginState::Failed) {
+        if (errorMessage != nullptr) {
+            *errorMessage = (refreshed != nullptr)
+                                ? refreshed->errorMessage
+                                : QStringLiteral("重新扫描后未找到插件：%1").arg(pluginId);
+        }
+        return false;
+    }
+
+    logInfo(kLogCategory, QStringLiteral("插件已启用：%1").arg(pluginId));
+    return true;
+}
+
+void PluginManager::rescan()
+{
+    const bool resume = m_runtimeStarted;
+
+    unloadAll();
+    scanAndLoad();
+
+    if (resume) {
+        initializeAndActivate();
+    }
+}
+
 PluginManager::ActivationSummary PluginManager::initializeAndActivate()
 {
     ActivationSummary summary;
@@ -369,6 +485,7 @@ PluginManager::ActivationSummary PluginManager::initializeAndActivate()
                          m_pageRegistry != nullptr ? QStringLiteral("是") : QStringLiteral("否")));
     }
 
+    m_runtimeStarted = true;
     return summary;
 }
 
@@ -401,6 +518,7 @@ void PluginManager::shutdownAll()
 void PluginManager::unloadAll()
 {
     shutdownAll();
+    m_runtimeStarted = false;
 
     for (auto it = m_entries.rbegin(); it != m_entries.rend(); ++it) {
         Entry& entry = *it;
@@ -411,14 +529,17 @@ void PluginManager::unloadAll()
             continue;
         }
 
-#ifdef Q_OS_WIN
-        if (!entry.loader->unload()) {
+#if defined(Q_OS_LINUX)
+        const bool mayUnload = m_allowUnloadOnLinux;
+#else
+        const bool mayUnload = true;
+#endif
+        if (mayUnload && !entry.loader->unload()) {
             logWarn(kLogCategory,
                     QStringLiteral("卸载插件失败：%1（%2）")
                         .arg(entry.descriptor.id, entry.loader->errorString()));
         }
-#endif
-        // Linux 由 PreventUnloadHint 保证库不被卸载，随进程退出释放
+        // Linux 默认由 PreventUnloadHint 保证库不被卸载，随进程退出释放
     }
 
     m_entries.clear();

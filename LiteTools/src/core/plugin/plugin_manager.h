@@ -24,6 +24,7 @@ class IPlugin;
 }
 
 class PageRegistry;
+class PluginStateStore;
 
 //! 插件生命周期状态
 enum class PluginState {
@@ -32,6 +33,7 @@ enum class PluginState {
     Initialized, //!< initialize() 成功
     Active,      //!< activate() 后（导航可用、后台服务运行）
     Deactivated, //!< 已 deactivate()，等待 shutdown()
+    Disabled,    //!< 用户禁用（不加载代码，状态持久化）
     Failed       //!< 加载或初始化失败
 };
 
@@ -87,6 +89,7 @@ public:
     {
         int candidates = 0;
         int loaded = 0;
+        int disabled = 0;
         int rejected = 0;
     };
 
@@ -108,6 +111,35 @@ public:
 
     void setHostContextFactory(HostContextFactory factory);
     void setPageRegistry(PageRegistry* registry);
+
+    //! 启用状态存储；未设置时全部视为启用（测试/无数据库场景）
+    void setStateStore(PluginStateStore* store);
+
+    /*!
+        \brief 是否允许在 Linux 上真正 dlclose 插件。
+
+        默认 false：Linux 只在逻辑上禁用（保持库映射到进程退出），
+        因为 dlclose 会触发静态对象/TLS 析构，历史上有崩溃案例。
+    */
+    void setAllowUnloadOnLinux(bool allow);
+
+    //! 是否已经执行过 initializeAndActivate()
+    bool isRuntimeStarted() const { return m_runtimeStarted; }
+
+    /*!
+        \brief 启用/禁用插件（会持久化，并触发一次重新扫描）。
+
+        重新扫描是有意的：插件之间可能存在依赖，增量启停难以保证一致状态；
+        当前插件规模下全量重建的代价可以接受。
+
+        \return 操作是否成功；失败时写回原因
+    */
+    bool setPluginEnabled(const QString& pluginId,
+                          bool enabled,
+                          QString* errorMessage = nullptr);
+
+    //! 重新扫描插件目录（保持当前的启用状态与运行期状态）
+    void rescan();
 
     //! 对全部 Loaded 插件执行 initialize -> activate，并登记页面
     ActivationSummary initializeAndActivate();
@@ -146,6 +178,9 @@ private:
 
     HostContextFactory m_contextFactory;
     PageRegistry* m_pageRegistry = nullptr;
+    PluginStateStore* m_stateStore = nullptr;
+    bool m_allowUnloadOnLinux = false;
+    bool m_runtimeStarted = false;
 };
 
 } // namespace litetools

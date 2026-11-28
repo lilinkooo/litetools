@@ -11,6 +11,7 @@
 #include "plugin/host_context.h"
 #include "plugin/page_registry.h"
 #include "plugin/plugin_manager.h"
+#include "plugin/plugin_state_store.h"
 #include "version.h"
 
 #include <QApplication>
@@ -19,6 +20,9 @@
 #include <QDir>
 #include <QStyle>
 #include <QStyleFactory>
+#include <QTextStream>
+
+#include <cstdio>
 
 namespace litetools {
 namespace {
@@ -27,6 +31,21 @@ const QString kAppCategory = QStringLiteral("lt.app");
 const QString kDbCategory = QStringLiteral("lt.db");
 const QString kPluginCategory = QStringLiteral("lt.plugin.loader");
 const QString kUiCategory = QStringLiteral("lt.ui");
+
+//! 给 `--list-plugins` 用的状态文本
+QString pluginStateText(PluginState state)
+{
+    switch (state) {
+    case PluginState::Discovered:  return QStringLiteral("已发现");
+    case PluginState::Loaded:      return QStringLiteral("已加载");
+    case PluginState::Initialized: return QStringLiteral("已初始化");
+    case PluginState::Active:      return QStringLiteral("运行中");
+    case PluginState::Deactivated: return QStringLiteral("已停用");
+    case PluginState::Disabled:    return QStringLiteral("已禁用");
+    case PluginState::Failed:      return QStringLiteral("失败");
+    }
+    return QStringLiteral("未知");
+}
 
 } // namespace
 
@@ -196,11 +215,27 @@ Application::InitResult Application::initialize(QString* errorMessage)
     m_events = std::make_unique<EventBus>(this);
     m_pages = std::make_unique<PageRegistry>(this);
 
+    // ---------------------------------------------------------------- 插件状态
+    m_pluginStates = std::make_unique<PluginStateStore>(m_database.get());
+
+    // 命令行带来的启停请求先落库，再统一扫描，避免"先加载再禁用"
+    for (const QString& pluginId : m_options->disablePlugins) {
+        m_pluginStates->setEnabled(pluginId, false);
+        logInfo(kPluginCategory, QStringLiteral("命令行禁用插件：%1").arg(pluginId));
+    }
+    for (const QString& pluginId : m_options->enablePlugins) {
+        m_pluginStates->setEnabled(pluginId, true);
+        logInfo(kPluginCategory, QStringLiteral("命令行启用插件：%1").arg(pluginId));
+    }
+
     // ---------------------------------------------------------------- 插件
     // 步骤 6：扫描/加载仍在这里；initialize/activate 推迟到 startPlugins()
     //（那时主窗口已创建，插件才能拿到 hostWindow）。
     m_plugins = std::make_unique<PluginManager>(m_paths->pluginsDir());
     m_plugins->setPageRegistry(m_pages.get());
+    m_plugins->setStateStore(m_pluginStates.get());
+    m_plugins->setAllowUnloadOnLinux(
+        m_settings->value(QStringLiteral("plugins/allowUnloadOnLinux"), false).toBool());
     m_plugins->setHostContextFactory([this](const QString& pluginId) {
         return std::make_unique<HostContext>(
             pluginId,
@@ -214,21 +249,42 @@ Application::InitResult Application::initialize(QString* errorMessage)
     const PluginManager::ScanSummary pluginSummary = m_plugins->scanAndLoad();
 
     logInfo(kPluginCategory,
-            QStringLiteral("插件扫描完成：候选 %1，加载 %2，拒绝 %3")
+            QStringLiteral("插件扫描完成：候选 %1，加载 %2，禁用 %3，拒绝 %4")
                 .arg(pluginSummary.candidates)
                 .arg(pluginSummary.loaded)
+                .arg(pluginSummary.disabled)
                 .arg(pluginSummary.rejected));
 
     const QList<PluginDescriptor> loadedPlugins = m_plugins->descriptors();
     for (const PluginDescriptor& descriptor : loadedPlugins) {
         logInfo(kPluginCategory,
-                QStringLiteral("插件就绪：%1（%2）v%3，能力：%4")
+                QStringLiteral("插件就绪：%1（%2）v%3，状态：%4，能力：%5")
                     .arg(descriptor.metadata.name,
                          descriptor.id,
                          descriptor.metadata.version,
+                         pluginStateText(descriptor.state),
                          descriptor.capabilities.isEmpty()
                              ? QStringLiteral("无")
                              : descriptor.capabilities.join(QStringLiteral(", "))));
+    }
+
+    // --list-plugins：列出状态后直接退出，便于无 UI 环境下验证启停逻辑
+    if (m_options->listPlugins) {
+        QTextStream out(stdout);
+        out << QStringLiteral("LiteTools %1 插件列表：%2\n")
+                   .arg(versionString(), QDir::toNativeSeparators(m_paths->pluginsDir()));
+        if (loadedPlugins.isEmpty()) {
+            out << QStringLiteral("  （无）\n");
+        }
+        for (const PluginDescriptor& descriptor : loadedPlugins) {
+            out << QStringLiteral("  %1\t%2\tv%3\t%4\n")
+                       .arg(descriptor.id,
+                            descriptor.metadata.name,
+                            descriptor.metadata.version,
+                            pluginStateText(descriptor.state));
+        }
+        out.flush();
+        return InitResult::OkExit;
     }
 
     logInfo(kAppCategory, QStringLiteral("初始化完成。"));

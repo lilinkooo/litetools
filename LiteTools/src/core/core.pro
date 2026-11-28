@@ -42,7 +42,8 @@ HEADERS += \
     paths/app_paths.h \
     plugin/host_context.h \
     plugin/page_registry.h \
-    plugin/plugin_manager.h
+    plugin/plugin_manager.h \
+    plugin/plugin_state_store.h
 
 SOURCES += \
     app/application.cpp \
@@ -56,4 +57,5 @@ SOURCES += \
     paths/app_paths.cpp \
     plugin/host_context.cpp \
     plugin/page_registry.cpp \
-    plugin/plugin_manager.cpp
+    plugin/plugin_manager.cpp \
+    plugin/plugin_state_store.cpp

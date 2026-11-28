@@ -16,6 +16,7 @@ class Database;
 class EventBus;
 class PageRegistry;
 class PluginManager;
+class PluginStateStore;
 class SettingsStore;
 class SingleInstance;
 struct CommandLineOptions;
@@ -37,6 +38,7 @@ class Application : public QObject
 public:
     enum class InitResult {
         Ok,             //!< 正常启动
+        OkExit,         //!< 初始化成功但无需进入事件循环（如 --list-plugins）
         AlreadyRunning, //!< 已有实例，已请求其激活窗口，本进程应直接退出
         Failed          //!< 初始化失败，errorMessage 说明原因
     };
@@ -90,6 +92,7 @@ private:
     std::unique_ptr<SettingsStore> m_settings;
     std::unique_ptr<EventBus> m_events;
     std::unique_ptr<PageRegistry> m_pages;
+    std::unique_ptr<PluginStateStore> m_pluginStates;
     std::unique_ptr<PluginManager> m_plugins;
     std::unique_ptr<SingleInstance> m_instance;
     QWidget* m_hostWindow = nullptr;

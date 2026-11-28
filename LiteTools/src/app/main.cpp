@@ -39,6 +39,10 @@ int main(int argc, char* argv[])
         // 已通知既有实例，本进程无需再显示窗口
         return 0;
     }
+    if (result == litetools::Application::InitResult::OkExit) {
+        // --list-plugins 这类"执行完即退出"的命令行模式
+        return 0;
+    }
     if (result == litetools::Application::InitResult::Failed) {
         qCritical().noquote() << QStringLiteral("[LiteTools] 启动失败：") << error;
         return 1;

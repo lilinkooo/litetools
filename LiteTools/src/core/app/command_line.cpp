@@ -36,10 +36,25 @@ bool parseCommandLine(CommandLineOptions* options, QString* errorMessage)
         QStringLiteral("覆盖数据目录（测试用）"),
         QStringLiteral("path"));
 
+    const QCommandLineOption listPluginsOption(
+        QStringLiteral("list-plugins"),
+        QStringLiteral("列出插件及其状态后退出（不显示窗口）"));
+    const QCommandLineOption disablePluginOption(
+        QStringLiteral("disable-plugin"),
+        QStringLiteral("禁用指定插件（可重复），状态写入本地数据库"),
+        QStringLiteral("id"));
+    const QCommandLineOption enablePluginOption(
+        QStringLiteral("enable-plugin"),
+        QStringLiteral("启用指定插件（可重复），状态写入本地数据库"),
+        QStringLiteral("id"));
+
     parser.addOption(verboseOption);
     parser.addOption(portableOption);
     parser.addOption(resetConfigOption);
     parser.addOption(dataDirOption);
+    parser.addOption(listPluginsOption);
+    parser.addOption(disablePluginOption);
+    parser.addOption(enablePluginOption);
 
     if (!parser.parse(QCoreApplication::arguments())) {
         if (errorMessage != nullptr) {
@@ -60,6 +75,10 @@ bool parseCommandLine(CommandLineOptions* options, QString* errorMessage)
     options->portable = parser.isSet(portableOption);
     options->resetConfig = parser.isSet(resetConfigOption);
     options->dataDir = parser.value(dataDirOption);
+
+    options->listPlugins = parser.isSet(listPluginsOption);
+    options->disablePlugins = parser.values(disablePluginOption);
+    options->enablePlugins = parser.values(enablePluginOption);
 
     return true;
 }
