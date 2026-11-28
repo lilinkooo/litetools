@@ -354,3 +354,49 @@ QHeaderView::section {
 QHeaderView::section:hover {
     color: @text-secondary;
 }
+
+/* ---- 文件搜索快速面板 ---- */
+
+QWidget#fileSearchPanel {
+    background-color: @bg-elevated;
+    border: 1px solid @border-default;
+}
+
+QLineEdit#fileSearchPanelSearch {
+    background-color: transparent;
+    border: none;
+    border-bottom: 1px solid @border-subtle;
+    border-radius: 0;
+    padding: 8px 6px;
+    font-size: @font-md;
+}
+
+QLineEdit#fileSearchPanelSearch:focus {
+    border-bottom: 1px solid @border-focus;
+}
+
+QTableView#fileSearchPanelResults {
+    background-color: transparent;
+    border: none;
+    outline: none;
+}
+
+QTableView#fileSearchPanelResults::item {
+    color: @text-primary;
+    padding: 3px 6px;
+}
+
+QTableView#fileSearchPanelResults::item:hover {
+    background-color: @bg-hover;
+}
+
+QTableView#fileSearchPanelResults::item:selected {
+    background-color: @bg-selected;
+    color: @text-primary;
+}
+
+QLabel#fileSearchPanelHint {
+    color: @text-muted;
+    background-color: transparent;
+    font-size: @font-xs;
+}

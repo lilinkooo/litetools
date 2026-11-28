@@ -15,17 +15,19 @@ class QSpinBox;
 class QTableView;
 
 class FileSearchEngine;
+class FileSearchHost;
 class FileSearchResultModel;
 
 /*!
-    \brief 文件搜索页面（阶段 1：宿主页面内完成搜索，尚无独立面板）。
+    \brief 文件搜索页面（阶段 1：宿主页面内完成搜索；阶段 2 增加面板入口）。
 
     交互：
 
       · 上方选择搜索范围（任意文件夹）；
       · 输入关键字（子串匹配，支持 * ? 通配符）后回车或点「搜索」；
       · 结果实时流入表格，可随时按「停止」终止；
-      · 双击打开，右键可打开所在文件夹或复制路径。
+      · 双击打开，右键可打开所在文件夹或复制路径；
+      · 「打开面板」在不支持全局快捷键的会话里也能唤起快速面板。
 
     工程取舍：
 
@@ -39,14 +41,14 @@ class FileSearchPage : public QWidget
     Q_OBJECT
 
 public:
-    explicit FileSearchPage(QWidget* parent = nullptr);
+    explicit FileSearchPage(FileSearchHost* host, QWidget* parent = nullptr);
 
     /*!
         \brief 插件 shutdown 时调用：终止检索并断开 UI 回调。
 
         页面控件可能比插件对象晚一步销毁，之后不得再触发宿主侧行为。
     */
-    void shutdown();
+    void detachHost();
 
 private slots:
     void browseScope();
@@ -70,6 +72,7 @@ private slots:
 private:
     void buildUi();
     void connectSignals();
+    void updateHotkeyLabel();
 
     FileSearchQuery buildQuery() const;
     void setRunning(bool running);
@@ -81,6 +84,7 @@ private:
 
     FileSearchEngine* m_engine = nullptr;
     FileSearchResultModel* m_model = nullptr;
+    FileSearchHost* m_host = nullptr;
 
     QLineEdit* m_scopeEdit = nullptr;
     QPushButton* m_browseButton = nullptr;
@@ -88,6 +92,7 @@ private:
     QPushButton* m_searchButton = nullptr;
     QPushButton* m_stopButton = nullptr;
     QPushButton* m_clearButton = nullptr;
+    QPushButton* m_panelButton = nullptr;
     QComboBox* m_typeCombo = nullptr;
     QLineEdit* m_extensionsEdit = nullptr;
     QCheckBox* m_hiddenCheck = nullptr;
@@ -96,6 +101,7 @@ private:
     QTableView* m_view = nullptr;
     QLabel* m_emptyLabel = nullptr;
     QLabel* m_statusLabel = nullptr;
+    QLabel* m_hotkeyLabel = nullptr;
     QProgressBar* m_progress = nullptr;
 
     quint64 m_activeId = 0;

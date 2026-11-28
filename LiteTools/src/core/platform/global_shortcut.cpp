@@ -429,15 +429,18 @@ private:
     bool ensureRunning(QString* errorMessage);
     bool submit(const QSharedPointer<Request>& request, QString* errorMessage);
     void processRequest(x11::DisplayHandle* display, Request* request);
-    void installGrab(x11::DisplayHandle* display);
-    void releaseGrab(x11::DisplayHandle* display);
+    void installGrab(x11::DisplayHandle* display, const Grab& grab);
+    void releaseGrab(x11::DisplayHandle* display, Grab& grab);
+    void releaseAllGrabs(x11::DisplayHandle* display);
     void drainEvents(x11::DisplayHandle* display);
 
     QMutex m_mutex;
     QWaitCondition m_readyCondition;
     QWaitCondition m_doneCondition;
     QSharedPointer<Request> m_pendingRequest;
-    Grab m_grab;
+
+    //! 按 owner 保存的抓取表：每个插件一个组合键，互不干扰
+    QHash<int, Grab> m_grabs;
     bool m_ready = false;
     bool m_available = false;
     bool m_stop = false;
@@ -573,15 +576,15 @@ void X11HotkeyThread::shutdown()
     wait(1500);
 }
 
-void X11HotkeyThread::installGrab(x11::DisplayHandle* display)
+void X11HotkeyThread::installGrab(x11::DisplayHandle* display, const Grab& grab)
 {
     x11::Runtime& x11 = x11::Runtime::instance();
     const x11::WindowId root = x11.rootWindow(display);
 
     unsigned int variants[4];
-    const int count = modifierVariants(m_grab.modifiers, variants);
+    const int count = modifierVariants(grab.modifiers, variants);
     for (int index = 0; index < count; ++index) {
-        x11.grabKey(display, m_grab.keycode, variants[index], root,
+        x11.grabKey(display, grab.keycode, variants[index], root,
                     1, // owner_events = True
                     1, // GrabModeAsync
                     1  // GrabModeAsync
@@ -589,9 +592,9 @@ void X11HotkeyThread::installGrab(x11::DisplayHandle* display)
     }
 }
 
-void X11HotkeyThread::releaseGrab(x11::DisplayHandle* display)
+void X11HotkeyThread::releaseGrab(x11::DisplayHandle* display, Grab& grab)
 {
-    if (!m_grab.active) {
+    if (!grab.active) {
         return;
     }
 
@@ -599,13 +602,21 @@ void X11HotkeyThread::releaseGrab(x11::DisplayHandle* display)
     const x11::WindowId root = x11.rootWindow(display);
 
     unsigned int variants[4];
-    const int count = modifierVariants(m_grab.modifiers, variants);
+    const int count = modifierVariants(grab.modifiers, variants);
     for (int index = 0; index < count; ++index) {
-        x11.ungrabKey(display, m_grab.keycode, variants[index], root);
+        x11.ungrabKey(display, grab.keycode, variants[index], root);
     }
     x11.sync(display);
 
-    m_grab = Grab();
+    grab = Grab();
+}
+
+void X11HotkeyThread::releaseAllGrabs(x11::DisplayHandle* display)
+{
+    for (auto it = m_grabs.begin(); it != m_grabs.end(); ++it) {
+        releaseGrab(display, it.value());
+    }
+    m_grabs.clear();
 }
 
 void X11HotkeyThread::processRequest(x11::DisplayHandle* display, Request* request)
@@ -616,42 +627,45 @@ void X11HotkeyThread::processRequest(x11::DisplayHandle* display, Request* reque
     QString error;
 
     if (request->type == Request::Register) {
-        if (m_grab.active && m_grab.owner != request->owner) {
-            error = QStringLiteral("已有其它插件注册了全局快捷键。");
+        // 同一 owner 重复注册等价于替换：先释放旧抓取
+        auto existing = m_grabs.find(request->owner);
+        if (existing != m_grabs.end()) {
+            releaseGrab(display, existing.value());
+            m_grabs.erase(existing);
+        }
+
+        const QByteArray name = request->keysymName.toLatin1();
+        const x11::KeySym keysym = x11.keysymFromName(name.constData());
+        const int keycode = (keysym != 0) ? x11.keycodeForKeysym(display, keysym) : 0;
+
+        if (keycode == 0) {
+            error = QStringLiteral("当前键盘布局不支持该按键：%1")
+                        .arg(request->keysymName);
         } else {
-            releaseGrab(display);
+            Grab grab;
+            grab.active = true;
+            grab.owner = request->owner;
+            grab.keycode = keycode;
+            grab.modifiers = request->modifiers;
+            grab.callback = request->callback;
 
-            const QByteArray name = request->keysymName.toLatin1();
-            const x11::KeySym keysym = x11.keysymFromName(name.constData());
-            const int keycode = (keysym != 0) ? x11.keycodeForKeysym(display, keysym) : 0;
+            g_lastXError = 0;
+            installGrab(display, grab);
+            x11.sync(display);
 
-            if (keycode == 0) {
-                error = QStringLiteral("当前键盘布局不支持该按键：%1")
-                            .arg(request->keysymName);
+            if (g_lastXError != 0) {
+                releaseGrab(display, grab);
+                error = QStringLiteral("快捷键已被其它程序占用。");
             } else {
-                Grab grab;
-                grab.active = true;
-                grab.owner = request->owner;
-                grab.keycode = keycode;
-                grab.modifiers = request->modifiers;
-                grab.callback = request->callback;
-                m_grab = grab;
-
-                g_lastXError = 0;
-                installGrab(display);
-                x11.sync(display);
-
-                if (g_lastXError != 0) {
-                    releaseGrab(display);
-                    error = QStringLiteral("快捷键已被其它程序占用。");
-                } else {
-                    ok = true;
-                }
+                m_grabs.insert(request->owner, grab);
+                ok = true;
             }
         }
     } else {
-        if (m_grab.active && m_grab.owner == request->owner) {
-            releaseGrab(display);
+        auto existing = m_grabs.find(request->owner);
+        if (existing != m_grabs.end()) {
+            releaseGrab(display, existing.value());
+            m_grabs.erase(existing);
         }
         ok = true;
     }
@@ -677,20 +691,29 @@ void X11HotkeyThread::drainEvents(x11::DisplayHandle* display)
         if (event->type != 2) { // KeyPress
             continue;
         }
-        if (!m_grab.active) {
-            continue;
-        }
-        if (event->keycode != static_cast<unsigned int>(m_grab.keycode)) {
-            continue;
-        }
-        if ((event->state & kComparedMask) != m_grab.modifiers) {
+        if (m_grabs.isEmpty()) {
             continue;
         }
 
-        const std::function<void()> callback = m_grab.callback;
-        QObject* context = QCoreApplication::instance();
-        if (callback && context != nullptr) {
-            QMetaObject::invokeMethod(context, callback, Qt::QueuedConnection);
+        // 多个插件各自抓取不同组合：按 keycode + 修饰键匹配对应回调
+        for (auto it = m_grabs.cbegin(); it != m_grabs.cend(); ++it) {
+            const Grab& grab = it.value();
+            if (!grab.active) {
+                continue;
+            }
+            if (event->keycode != static_cast<unsigned int>(grab.keycode)) {
+                continue;
+            }
+            if ((event->state & kComparedMask) != grab.modifiers) {
+                continue;
+            }
+
+            const std::function<void()> callback = grab.callback;
+            QObject* context = QCoreApplication::instance();
+            if (callback && context != nullptr) {
+                QMetaObject::invokeMethod(context, callback, Qt::QueuedConnection);
+            }
+            break;
         }
     }
 }
@@ -743,7 +766,7 @@ void X11HotkeyThread::run()
         msleep(10);
     }
 
-    releaseGrab(display);
+    releaseAllGrabs(display);
     x11.setErrorHandler(previousHandler);
     x11.closeDisplay(display);
 }

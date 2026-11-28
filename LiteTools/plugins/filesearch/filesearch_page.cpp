@@ -2,6 +2,7 @@
 
 #include "filesearch_engine.h"
 #include "filesearch_format.h"
+#include "filesearch_host.h"
 #include "filesearch_model.h"
 
 #include <QAction>
@@ -27,8 +28,9 @@
 #include <QUrl>
 #include <QVBoxLayout>
 
-FileSearchPage::FileSearchPage(QWidget* parent)
+FileSearchPage::FileSearchPage(FileSearchHost* host, QWidget* parent)
     : QWidget(parent)
+    , m_host(host)
 {
     buildUi();
     connectSignals();
@@ -52,6 +54,11 @@ void FileSearchPage::buildUi()
     headerRow->addWidget(title);
     headerRow->addStretch(1);
 
+    m_panelButton = new QPushButton(QStringLiteral("打开面板"), this);
+    m_panelButton->setObjectName(QStringLiteral("textButton"));
+    m_panelButton->setCursor(Qt::PointingHandCursor);
+    headerRow->addWidget(m_panelButton);
+
     m_clearButton = new QPushButton(QStringLiteral("清空结果"), this);
     m_clearButton->setObjectName(QStringLiteral("textButton"));
     m_clearButton->setCursor(Qt::PointingHandCursor);
@@ -70,7 +77,11 @@ void FileSearchPage::buildUi()
     m_scopeEdit = new QLineEdit(this);
     m_scopeEdit->setObjectName(QStringLiteral("fileSearchScope"));
     m_scopeEdit->setPlaceholderText(QStringLiteral("选择要搜索的文件夹"));
-    m_scopeEdit->setText(QDir::toNativeSeparators(QDir::homePath()));
+    // 优先沿用面板/上一次使用的范围，没有则退回用户主目录
+    const QString initialRoot = (m_host != nullptr && !m_host->searchRoot().isEmpty())
+                                    ? m_host->searchRoot()
+                                    : QDir::homePath();
+    m_scopeEdit->setText(QDir::toNativeSeparators(initialRoot));
     scopeRow->addWidget(m_scopeEdit, 1);
 
     m_browseButton = new QPushButton(QStringLiteral("浏览…"), this);
@@ -157,6 +168,11 @@ void FileSearchPage::buildUi()
     m_statusLabel->setWordWrap(true);
     statusRow->addWidget(m_statusLabel, 1);
 
+    m_hotkeyLabel = new QLabel(this);
+    m_hotkeyLabel->setObjectName(QStringLiteral("mutedLabel"));
+    m_hotkeyLabel->setWordWrap(true);
+    statusRow->addWidget(m_hotkeyLabel);
+
     m_progress = new QProgressBar(this);
     m_progress->setRange(0, 0); // 不确定进度：目录规模未知
     m_progress->setTextVisible(false);
@@ -237,9 +253,33 @@ void FileSearchPage::connectSignals()
             this, &FileSearchPage::onProgressChanged);
     connect(m_engine, &FileSearchEngine::searchFinished,
             this, &FileSearchPage::onSearchFinished);
+
+    connect(m_panelButton, &QPushButton::clicked, this, [this]() {
+        if (m_host != nullptr) {
+            // 先把当前范围交给面板，避免面板用上一次的目录
+            m_host->setSearchRoot(buildQuery().rootPath);
+            m_host->showQuickPanel();
+        }
+    });
+
+    updateHotkeyLabel();
 }
 
-void FileSearchPage::shutdown()
+void FileSearchPage::updateHotkeyLabel()
+{
+    if (m_hotkeyLabel == nullptr) {
+        return;
+    }
+
+    if (m_host == nullptr) {
+        m_hotkeyLabel->clear();
+        return;
+    }
+
+    m_hotkeyLabel->setText(QStringLiteral("唤出快捷键：%1").arg(m_host->hotkeyStatus()));
+}
+
+void FileSearchPage::detachHost()
 {
     m_shutDown = true;
 
@@ -247,9 +287,14 @@ void FileSearchPage::shutdown()
         m_engine->cancelAndWait();
     }
 
+    m_host = nullptr;
     m_searchButton->setEnabled(false);
     m_stopButton->setEnabled(false);
+    m_panelButton->setEnabled(false);
     m_progress->setVisible(false);
+    if (m_hotkeyLabel != nullptr) {
+        m_hotkeyLabel->clear();
+    }
     setStatus(QStringLiteral("插件已停用。"));
 }
 
@@ -315,6 +360,11 @@ void FileSearchPage::startSearch()
 
     clearResults();
     m_hasEverSearched = true;
+
+    // 让快速面板沿用这次选择的范围
+    if (m_host != nullptr && !query.rootPath.isEmpty()) {
+        m_host->setSearchRoot(query.rootPath);
+    }
 
     QString error;
     const quint64 id = m_engine->start(query, &error);
