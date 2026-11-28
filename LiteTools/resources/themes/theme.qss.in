@@ -240,3 +240,28 @@ QScrollArea#managementScroll > QWidget {
 QScrollArea#managementScroll > QWidget > QWidget {
     background: transparent;
 }
+
+/* ---- 剪贴板历史列表 ---- */
+
+QListWidget#clipboardList {
+    background-color: @bg-surface;
+    border: 1px solid @border-subtle;
+    border-radius: @radius-md;
+    padding: 4px;
+    outline: none;
+}
+
+QListWidget#clipboardList::item {
+    color: @text-primary;
+    padding: 9px 10px;
+    border-radius: @radius-sm;
+}
+
+QListWidget#clipboardList::item:hover {
+    background-color: @bg-hover;
+}
+
+QListWidget#clipboardList::item:selected {
+    background-color: @bg-selected;
+    color: @text-primary;
+}

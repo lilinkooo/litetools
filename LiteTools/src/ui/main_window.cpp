@@ -112,6 +112,29 @@ void MainWindow::rebuildNavigation()
         return;
     }
 
+    // 插件被禁用/卸载后，其页面已从 PageRegistry 注销：
+    // 这里销毁已创建的控件，避免页面继续持有失效的插件对象。
+    const QStringList createdPageIds = m_createdPages.keys();
+    for (const QString& id : createdPageIds) {
+        if (id == QLatin1String(kPluginManagementPageId)) {
+            continue;
+        }
+        if (m_pages != nullptr && m_pages->page(id) != nullptr) {
+            continue;
+        }
+
+        QWidget* page = m_createdPages.take(id);
+        if (page == nullptr) {
+            continue;
+        }
+        if (m_stack->currentWidget() == page) {
+            m_currentPageId.clear();
+            m_stack->setCurrentWidget(m_welcomePage);
+        }
+        m_stack->removeWidget(page);
+        page->deleteLater();
+    }
+
     m_nav->rebuild();
 
     if (m_currentPageId.isEmpty()) {

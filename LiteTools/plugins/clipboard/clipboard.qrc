@@ -1,0 +1,5 @@
+<RCC>
+    <qresource prefix="/clipboard">
+        <file alias="metadata.json">metadata.json</file>
+    </qresource>
+</RCC>

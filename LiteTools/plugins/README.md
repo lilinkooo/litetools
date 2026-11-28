@@ -7,11 +7,12 @@
 
 | 步骤 | 内容 |
 |---|---|
-| 步骤 4（已完成） | `hello`：验证插件契约能编译（实现 `IPlugin` + `IPageProvider`） |
-| 步骤 5（已实现，待验证） | `PluginManager`：扫描 `LiteTools_x64/plugins/`、校验 IID/apiVersion/依赖/重复 id、实例化并注册；**尚未 initialize/activate** |
-| 步骤 6（已实现） | `HostContext` / `EventBus` / `PageRegistry`：插件 initialize → activate，页面完成注册 |
-| 步骤 9（已实现，待验证） | 主窗口框架：无边框窗口、侧边导航、页面懒加载、Toast；`hello` 页面可在导航中打开 |
-| 步骤 10 | `clipboard` 真实工具插件 |
+| 步骤 4 | `hello`：验证插件契约能编译（实现 `IPlugin` + `IPageProvider`） |
+| 步骤 5 | `PluginManager`：扫描 `LiteTools_x64/plugins/`、校验 IID/apiVersion/依赖/重复 id、实例化并注册 |
+| 步骤 6 | `HostContext` / `EventBus` / `PageRegistry`：插件 initialize → activate，页面完成注册 |
+| 步骤 9 | 主窗口框架：无边框窗口、侧边导航、页面懒加载、Toast；`hello` 页面可在导航中打开 |
+| 步骤 10 | 插件管理页：启用/禁用、失败候选、打开插件目录 |
+| 步骤 11（待验证） | `clipboard` 真实工具插件：监听剪贴板、历史页（搜索/置顶/删除/复制）、上限与去重设置 |
 
 ## 一个插件工程的最小结构
 

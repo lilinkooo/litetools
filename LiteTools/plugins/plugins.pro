@@ -7,4 +7,4 @@
 
 TEMPLATE = subdirs
 
-SUBDIRS += hello
+SUBDIRS += hello clipboard
