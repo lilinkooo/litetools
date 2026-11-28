@@ -15,10 +15,13 @@
 #include <QCloseEvent>
 #include <QDebug>
 #include <QEvent>
+#include <QGuiApplication>
 #include <QHBoxLayout>
 #include <QIcon>
 #include <QLabel>
 #include <QResizeEvent>
+#include <QScreen>
+#include <QShowEvent>
 #include <QStackedWidget>
 #include <QTimer>
 #include <QVBoxLayout>
@@ -35,6 +38,9 @@ namespace {
 
 constexpr int kResizeBorder = 5;
 constexpr int kResizeCorner = 10;
+
+const QString kGeometryKey = QStringLiteral("window/geometry");
+const QString kMaximizedKey = QStringLiteral("window/maximized");
 
 //! 宿主内置页面（不来自插件，也不会随插件启停被移除）
 bool isHostPageId(const QString& pageId)
@@ -79,12 +85,99 @@ MainWindow::MainWindow(PageRegistry* pages,
     createResizeGrips();
     updateWindowState();
 
+    restoreWindowState();
+
     m_trayHintShown = (m_settings != nullptr)
                       && m_settings->value(QStringLiteral("ui/trayHintShown"), false).toBool();
     createTray();
 }
 
-MainWindow::~MainWindow() = default;
+MainWindow::~MainWindow()
+{
+    saveWindowState();
+}
+
+void MainWindow::restoreWindowState()
+{
+    if (m_settings == nullptr) {
+        return;
+    }
+
+    const QString encoded = m_settings->value(kGeometryKey).toString();
+    if (!encoded.isEmpty()) {
+        const QStringList parts = encoded.split(QLatin1Char(','));
+        if (parts.size() == 4) {
+            bool okX = false;
+            bool okY = false;
+            bool okWidth = false;
+            bool okHeight = false;
+            const int x = parts.at(0).toInt(&okX);
+            const int y = parts.at(1).toInt(&okY);
+            const int width = parts.at(2).toInt(&okWidth);
+            const int height = parts.at(3).toInt(&okHeight);
+
+            if (okX && okY && okWidth && okHeight && width > 0 && height > 0) {
+                setGeometry(sanitizedGeometry(QRect(x, y, width, height)));
+            }
+        }
+    }
+
+    // 最大化推迟到 showEvent：构造期就把窗口弹出来会抢在插件初始化之前
+    m_pendingMaximize = m_settings->value(kMaximizedKey, false).toBool();
+}
+
+void MainWindow::saveWindowState()
+{
+    if (m_settings == nullptr) {
+        return;
+    }
+
+    // 最小化/隐藏时 geometry 不可靠，保留上一次记录
+    if (isMinimized()) {
+        return;
+    }
+
+    const bool maximized = isMaximized();
+    // 最大化时 geometry() 是屏幕大小，normalGeometry() 才是"还原后"的尺寸
+    const QRect rect = maximized ? normalGeometry() : geometry();
+    if (!rect.isValid() || rect.width() <= 0 || rect.height() <= 0) {
+        return;
+    }
+
+    m_settings->setValue(kGeometryKey,
+                         QStringLiteral("%1,%2,%3,%4")
+                             .arg(rect.x())
+                             .arg(rect.y())
+                             .arg(rect.width())
+                             .arg(rect.height()));
+    m_settings->setValue(kMaximizedKey, maximized);
+}
+
+QRect MainWindow::sanitizedGeometry(const QRect& stored) const
+{
+    QRect rect = stored;
+    rect.setWidth(qMax(rect.width(), minimumWidth()));
+    rect.setHeight(qMax(rect.height(), minimumHeight()));
+
+    // 只要与任意一块屏幕有交集就认为可用（换显示器后可能只露出一部分）
+    const QList<QScreen*> screens = QGuiApplication::screens();
+    for (QScreen* screen : screens) {
+        if (screen != nullptr && screen->availableGeometry().intersects(rect)) {
+            return rect;
+        }
+    }
+
+    // 完全不在任何屏幕上：放到主屏中央，尺寸收敛到可用区域
+    QScreen* primary = QGuiApplication::primaryScreen();
+    if (primary == nullptr) {
+        return rect;
+    }
+
+    const QRect available = primary->availableGeometry();
+    const int width = qMin(rect.width(), available.width());
+    const int height = qMin(rect.height(), available.height());
+    return QRect(available.center() - QPoint(width / 2, height / 2), QSize(width, height));
+}
 
 void MainWindow::buildUi()
 {
@@ -156,6 +249,9 @@ void MainWindow::hideToTray(const QString& hint)
         return;
     }
 
+    // 藏起来之前先落盘；最大化状态由 updateWindowState 持续跟踪
+    saveWindowState();
+
     hide();
 
     // 只提示一次：告诉用户"窗口还在后台"，避免以为程序已经被关掉。
@@ -174,7 +270,12 @@ void MainWindow::showFromTray()
         setWindowState(windowState() & ~Qt::WindowMinimized);
     }
 
-    showNormal();
+    if (m_restoreMaximized) {
+        showMaximized();
+    } else {
+        showNormal();
+    }
+
     raise();
     activateWindow();
 
@@ -340,12 +441,24 @@ void MainWindow::closeEvent(QCloseEvent* event)
         return;
     }
 
+    saveWindowState();
     QMainWindow::closeEvent(event);
 
     if (trayReady) {
         // 有托盘时装配层会关闭 quitOnLastWindowClosed，这里显式退出，
         // 保证用户取消勾选"关闭窗口时隐藏到托盘"后仍是"关闭即退出"。
         emit quitRequested();
+    }
+}
+
+void MainWindow::showEvent(QShowEvent* event)
+{
+    QMainWindow::showEvent(event);
+
+    if (m_pendingMaximize) {
+        // 只恢复一次：之后用户手动还原窗口不应被再次最大化
+        m_pendingMaximize = false;
+        showMaximized();
     }
 }
 
@@ -359,6 +472,12 @@ void MainWindow::updateWindowState()
 {
     if (m_titleBar != nullptr) {
         m_titleBar->setMaximized(isMaximized());
+    }
+
+    // 记录"最近一次非最小化时的最大化状态"：
+    // 最小化时 isMaximized() 会变成 false，直接读会把最大化窗口恢复成普通窗口。
+    if (!isMinimized()) {
+        m_restoreMaximized = isMaximized();
     }
 
     const bool gripsVisible = !isMaximized();

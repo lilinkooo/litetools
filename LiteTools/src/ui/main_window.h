@@ -42,6 +42,11 @@ class Toast;
       · 是否隐藏由托盘菜单里的两个开关控制，并持久化到设置；
       · 托盘不可用时一律沿用"关闭即退出"，避免窗口藏起来没有入口恢复。
 
+    窗口几何（步骤 25）：
+      · 关闭、隐藏到托盘、退出时记录 `window/geometry` 与 `window/maximized`；
+      · 启动时恢复，但会先校验矩形是否落在现有屏幕上（换显示器/拔掉副屏后
+        不会把窗口恢复到看不见的地方）。
+
     \note 本类不负责退出流程：托盘"退出"只发出 quitRequested()，
           由装配层（main.cpp）决定如何结束事件循环。
 */
@@ -79,6 +84,7 @@ protected:
     void changeEvent(QEvent* event) override;
     void closeEvent(QCloseEvent* event) override;
     void resizeEvent(QResizeEvent* event) override;
+    void showEvent(QShowEvent* event) override;
 
 #ifdef Q_OS_WIN
     bool nativeEvent(const QByteArray& eventType, void* message, long* result) override;
@@ -93,6 +99,15 @@ private:
     void layoutResizeGrips();
     void createResizeGrips();
     QWidget* createPlaceholderPage(const QString& text);
+
+    //! 恢复上次的窗口大小/位置与最大化状态
+    void restoreWindowState();
+
+    //! 记录当前窗口几何；最小化时跳过（几何值不可靠）
+    void saveWindowState();
+
+    //! 把保存的矩形约束到现有屏幕上（换显示器后不会跑到屏幕外）
+    QRect sanitizedGeometry(const QRect& stored) const;
 
     PageRegistry* m_pages = nullptr;
     PluginManager* m_plugins = nullptr;
@@ -112,6 +127,12 @@ private:
     QList<ResizeGrip*> m_grips;
     QString m_currentPageId;
     bool m_trayHintShown = false;
+
+    //! 首次显示后要恢复为最大化（延后到 showEvent，避免构造期就把窗口弹出来）
+    bool m_pendingMaximize = false;
+
+    //! 隐藏到托盘前是否处于最大化，用于恢复时还原同样的状态
+    bool m_restoreMaximized = false;
 };
 
 } // namespace litetools
