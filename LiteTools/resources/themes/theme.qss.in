@@ -313,3 +313,44 @@ QLabel#clipboardPanelHint {
     background-color: transparent;
     font-size: @font-xs;
 }
+
+/* ---- 文件搜索 ---- */
+
+QLabel#fileSearchStatus {
+    color: @text-muted;
+    background-color: transparent;
+}
+
+QTableView#fileSearchResults {
+    background-color: @bg-surface;
+    border: 1px solid @border-subtle;
+    border-radius: @radius-md;
+    gridline-color: @border-subtle;
+    outline: none;
+}
+
+QTableView#fileSearchResults::item {
+    color: @text-primary;
+    padding: 4px 8px;
+}
+
+QTableView#fileSearchResults::item:hover {
+    background-color: @bg-hover;
+}
+
+QTableView#fileSearchResults::item:selected {
+    background-color: @bg-selected;
+    color: @text-primary;
+}
+
+QHeaderView::section {
+    background-color: @bg-canvas;
+    color: @text-muted;
+    border: none;
+    border-bottom: 1px solid @border-subtle;
+    padding: 6px 8px;
+}
+
+QHeaderView::section:hover {
+    color: @text-secondary;
+}

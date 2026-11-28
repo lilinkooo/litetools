@@ -1,0 +1,12 @@
+{
+  "id": "com.litetools.filesearch",
+  "name": "文件搜索",
+  "version": "0.1.0",
+  "apiVersion": 2,
+  "author": "LiteTools",
+  "description": "不建索引、直接遍历目录的文件与文件夹搜索：可指定搜索范围、按类型/扩展名过滤、随时停止。",
+  "category": "效率",
+  "icon": "filesearch",
+  "dependencies": [],
+  "minHostVersion": "0.1.0"
+}

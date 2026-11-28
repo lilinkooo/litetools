@@ -7,4 +7,4 @@
 
 TEMPLATE = subdirs
 
-SUBDIRS += hello clipboard
+SUBDIRS += hello clipboard filesearch

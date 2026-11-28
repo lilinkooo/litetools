@@ -1,0 +1,213 @@
+#include "filesearch_task.h"
+
+#include <QDateTime>
+#include <QDir>
+#include <QDirIterator>
+#include <QElapsedTimer>
+#include <QFileInfo>
+#include <QRegularExpression>
+
+namespace {
+
+constexpr int kBatchSize = 128;
+constexpr qint64 kProgressIntervalMs = 120;
+
+/*!
+    \brief 文件名匹配。
+
+    规则对齐 Everything 的使用直觉：
+
+      · 关键字为空        -> 全部匹配（配合类型/扩展名做浏览式列举）；
+      · 含 * 或 ?         -> 按通配符整名匹配；
+      · 其它情况          -> 按子串包含（不区分大小写，除非用户勾选）。
+*/
+class NameMatcher
+{
+public:
+    NameMatcher(const QString& keyword, bool caseSensitive)
+        : m_caseSensitive(caseSensitive)
+    {
+        if (keyword.isEmpty()) {
+            m_matchAll = true;
+            return;
+        }
+
+        const bool wildcard = keyword.contains(QLatin1Char('*'))
+                              || keyword.contains(QLatin1Char('?'));
+        if (wildcard) {
+            m_useRegex = true;
+            m_regex.setPattern(
+                QRegularExpression::wildcardToRegularExpression(keyword));
+            m_regex.setPatternOptions(caseSensitive
+                                          ? QRegularExpression::NoPatternOption
+                                          : QRegularExpression::CaseInsensitiveOption);
+            m_valid = m_regex.isValid();
+        } else {
+            m_needle = caseSensitive ? keyword : keyword.toLower();
+        }
+    }
+
+    bool matches(const QString& name) const
+    {
+        if (m_matchAll) {
+            return true;
+        }
+        if (m_useRegex) {
+            return m_valid && m_regex.match(name).hasMatch();
+        }
+        const QString haystack = m_caseSensitive ? name : name.toLower();
+        return haystack.contains(m_needle);
+    }
+
+private:
+    QString m_needle;
+    QRegularExpression m_regex;
+    bool m_matchAll = false;
+    bool m_useRegex = false;
+    bool m_caseSensitive = false;
+    bool m_valid = true;
+};
+
+QStringList normalizeExtensions(const QStringList& raw)
+{
+    QStringList result;
+    for (const QString& item : raw) {
+        QString extension = item.trimmed().toLower();
+        while (extension.startsWith(QLatin1Char('.'))) {
+            extension.remove(0, 1);
+        }
+        if (!extension.isEmpty() && !result.contains(extension)) {
+            result.append(extension);
+        }
+    }
+    return result;
+}
+
+} // namespace
+
+FileSearchTask::FileSearchTask(quint64 searchId,
+                               const FileSearchQuery& query,
+                               QObject* parent)
+    : QThread(parent)
+    , m_searchId(searchId)
+    , m_query(query)
+{
+}
+
+FileSearchTask::~FileSearchTask()
+{
+    requestCancel();
+    if (isRunning()) {
+        wait(3000);
+    }
+}
+
+void FileSearchTask::run()
+{
+    QElapsedTimer clock;
+    clock.start();
+
+    const NameMatcher matcher(m_query.keyword, m_query.matchCase);
+    const QStringList extensions = normalizeExtensions(m_query.extensions);
+    const int maxResults = qMax(1, m_query.maxResults);
+
+    QDir::Filters filters = QDir::AllEntries | QDir::NoDotAndDotDot;
+    if (m_query.includeHidden) {
+        filters |= QDir::Hidden;
+    }
+
+    struct PendingDirectory
+    {
+        QString path;
+        int depth = 0;
+    };
+
+    QList<PendingDirectory> stack;
+    stack.append({ m_query.rootPath, 0 });
+
+    int scanned = 0;
+    int matched = 0;
+    bool canceled = false;
+    bool truncated = false;
+    qint64 lastReport = 0;
+
+    QList<FileSearchHit> batch;
+
+    while (!stack.isEmpty() && !canceled && !truncated) {
+        if (m_cancel.load()) {
+            canceled = true;
+            break;
+        }
+
+        const PendingDirectory current = stack.takeLast();
+
+        QDirIterator iterator(current.path, filters, QDirIterator::NoIteratorFlags);
+        while (iterator.hasNext()) {
+            if (m_cancel.load()) {
+                canceled = true;
+                break;
+            }
+
+            iterator.next();
+            const QFileInfo info = iterator.fileInfo();
+
+            const bool isDir = info.isDir();
+            const bool isLink = info.isSymLink();
+
+            // 链接目录会形成环（Windows 的 junction 尤其常见），既不进入也不列出
+            if (isLink && isDir) {
+                continue;
+            }
+
+            ++scanned;
+
+            if (isDir && !isLink
+                && (m_query.maxDepth <= 0 || current.depth + 1 <= m_query.maxDepth)) {
+                stack.append({ info.absoluteFilePath(), current.depth + 1 });
+            }
+
+            const bool typeMatches = isDir ? m_query.includeDirs : m_query.includeFiles;
+            bool hit = typeMatches && matcher.matches(info.fileName());
+
+            if (hit && !isDir && !extensions.isEmpty()) {
+                hit = extensions.contains(info.suffix().toLower());
+            }
+
+            if (hit) {
+                FileSearchHit entry;
+                entry.path = info.absoluteFilePath();
+                entry.name = info.fileName();
+                entry.isDir = isDir;
+                entry.size = isDir ? 0 : info.size();
+                entry.modifiedAt = info.lastModified().toSecsSinceEpoch();
+
+                batch.append(entry);
+                ++matched;
+
+                if (batch.size() >= kBatchSize) {
+                    emit batchReady(m_searchId, batch);
+                    batch.clear();
+                }
+
+                if (matched >= maxResults) {
+                    truncated = true;
+                    break;
+                }
+            }
+
+            const qint64 elapsed = clock.elapsed();
+            if (elapsed - lastReport >= kProgressIntervalMs) {
+                lastReport = elapsed;
+                emit progressChanged(m_searchId, scanned, matched, elapsed);
+            }
+        }
+    }
+
+    if (!batch.isEmpty()) {
+        emit batchReady(m_searchId, batch);
+    }
+
+    const qint64 elapsed = clock.elapsed();
+    emit progressChanged(m_searchId, scanned, matched, elapsed);
+    emit searchFinished(m_searchId, canceled, truncated, scanned, matched, elapsed);
+}
