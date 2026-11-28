@@ -23,7 +23,7 @@ class HelloPlugin : public QObject,
 {
     Q_OBJECT
     // IID 必须手写字面量：moc 不展开宏（见 plugin_version.h）
-    Q_PLUGIN_METADATA(IID "com.litetools.plugin.IPlugin/1.0" FILE "metadata.json")
+    Q_PLUGIN_METADATA(IID "com.litetools.plugin.IPlugin/2.0" FILE "metadata.json")
     Q_INTERFACES(litetools::plugin::IPlugin litetools::plugin::IPageProvider)
 
 public:

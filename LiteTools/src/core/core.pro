@@ -40,6 +40,10 @@ HEADERS += \
     event/event_bus.h \
     log/logger.h \
     paths/app_paths.h \
+    platform/global_shortcut.h \
+    platform/input_injector.h \
+    platform/session.h \
+    platform/x11_runtime.h \
     plugin/host_context.h \
     plugin/page_registry.h \
     plugin/plugin_manager.h \
@@ -57,6 +61,9 @@ SOURCES += \
     event/event_bus.cpp \
     log/logger.cpp \
     paths/app_paths.cpp \
+    platform/global_shortcut.cpp \
+    platform/input_injector.cpp \
+    platform/x11_runtime.cpp \
     plugin/host_context.cpp \
     plugin/page_registry.cpp \
     plugin/plugin_manager.cpp \

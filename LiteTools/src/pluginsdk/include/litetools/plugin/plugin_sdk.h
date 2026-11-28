@@ -17,6 +17,7 @@
 #include "plugin_metadata.h"
 #include "page_descriptor.h"
 #include "plugin_services.h"
+#include "ISystemIntegration.h"
 #include "IHostContext.h"
 #include "IPlugin.h"
 #include "IPageProvider.h"

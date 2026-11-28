@@ -4,6 +4,8 @@
 #include "db/database.h"
 #include "event/event_bus.h"
 #include "log/logger.h"
+#include "platform/global_shortcut.h"
+#include "platform/input_injector.h"
 #include "theme/theme_manager.h"
 
 #include "litetools/plugin/plugin_version.h"
@@ -341,6 +343,17 @@ HostContext::HostContext(QString pluginId,
     m_storage = std::make_unique<PluginStorage>(m_pluginId, database);
     m_theme = std::make_unique<ThemeAccessImpl>(themeManager);
     m_notifier = std::make_unique<NotifierBridge>(m_pluginId, std::move(notificationHandler));
+    m_globalShortcut = std::make_unique<GlobalShortcutService>();
+    m_inputInjector = std::make_unique<InputInjectorService>();
+
+    m_logger->info(
+        QStringLiteral("系统集成：全局快捷键后端=%1（%2），粘贴后端=%3（%4）")
+            .arg(m_globalShortcut->backendName(),
+                 m_globalShortcut->isSupported() ? QStringLiteral("可用")
+                                                 : QStringLiteral("不可用"),
+                 m_inputInjector->backendName(),
+                 m_inputInjector->isPasteSupported() ? QStringLiteral("可用")
+                                                     : QStringLiteral("不可用")));
 
     m_pluginDataDir = QDir(dataRoot).filePath(QStringLiteral("plugins/") + m_pluginId);
     if (!QDir().mkpath(m_pluginDataDir)) {
@@ -379,6 +392,16 @@ plugin::IThemeAccess* HostContext::theme()
 plugin::INotifier* HostContext::notifier()
 {
     return m_notifier.get();
+}
+
+plugin::IGlobalShortcut* HostContext::globalShortcut()
+{
+    return m_globalShortcut.get();
+}
+
+plugin::IInputInjector* HostContext::inputInjector()
+{
+    return m_inputInjector.get();
 }
 
 QString HostContext::pluginDataDir() const

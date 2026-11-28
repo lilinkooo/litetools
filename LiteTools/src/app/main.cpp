@@ -67,6 +67,14 @@ int main(int argc, char* argv[])
     QObject::connect(&application, &litetools::Application::activationRequested,
                      &window, &litetools::MainWindow::showFromTray);
 
+    // 插件请求跳页（例如全局快捷键唤起工具）：同时把窗口从托盘/后台带到前台，
+    // 否则用户按了快捷键却看不到任何变化。
+    QObject::connect(&application, &litetools::Application::navigationRequested,
+                     &window, [&window](const QString& pageId) {
+                         window.showFromTray();
+                         window.activatePage(pageId);
+                     });
+
     // 托盘菜单的"退出"：结束事件循环，析构时由 Application 依次停用并卸载插件
     QObject::connect(&window, &litetools::MainWindow::quitRequested,
                      &app, [&app]() { app.quit(); });

@@ -28,7 +28,7 @@ class IHostContext;
     插件类还需要：
 
         Q_OBJECT
-        Q_PLUGIN_METADATA(IID "com.litetools.plugin.IPlugin/1.0" FILE "metadata.json")
+        Q_PLUGIN_METADATA(IID "com.litetools.plugin.IPlugin/2.0" FILE "metadata.json")
         Q_INTERFACES(litetools::plugin::IPlugin ...)
 
     \note IID 必须手写字面量，moc 不会展开宏（见 plugin_version.h 的说明）。
@@ -57,6 +57,6 @@ public:
 } // namespace plugin
 } // namespace litetools
 
-Q_DECLARE_INTERFACE(litetools::plugin::IPlugin, "com.litetools.plugin.IPlugin/1.0")
+Q_DECLARE_INTERFACE(litetools::plugin::IPlugin, "com.litetools.plugin.IPlugin/2.0")
 
 #endif // LITETOOLS_PLUGIN_IPLUGIN_H

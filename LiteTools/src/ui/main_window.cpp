@@ -167,6 +167,23 @@ void MainWindow::showFromTray()
     showNormal();
     raise();
     activateWindow();
+
+#ifdef Q_OS_WIN
+    // 进程在后台时 SetForegroundWindow 会被前台锁拒绝（快捷键唤起的典型场景）。
+    // 临时挂到当前前台线程上再激活，成功后立即解挂。
+    HWND window = reinterpret_cast<HWND>(winId());
+    HWND foreground = ::GetForegroundWindow();
+    if (foreground != nullptr && foreground != window) {
+        const DWORD foregroundThread = ::GetWindowThreadProcessId(foreground, nullptr);
+        const DWORD currentThread = ::GetCurrentThreadId();
+        if (foregroundThread != 0 && foregroundThread != currentThread) {
+            ::AttachThreadInput(foregroundThread, currentThread, TRUE);
+            ::SetForegroundWindow(window);
+            ::SetFocus(window);
+            ::AttachThreadInput(foregroundThread, currentThread, FALSE);
+        }
+    }
+#endif
 }
 
 void MainWindow::rebuildNavigation()

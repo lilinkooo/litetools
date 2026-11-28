@@ -3,6 +3,7 @@
 
 #include <QString>
 
+#include "ISystemIntegration.h"
 #include "plugin_services.h"
 
 class QWidget;
@@ -32,6 +33,12 @@ public:
     virtual IStorage* storage() = 0;
     virtual IThemeAccess* theme() = 0;
     virtual INotifier* notifier() = 0;
+
+    //! 全局快捷键（API 2 新增）；平台不支持时 isSupported() 为 false
+    virtual IGlobalShortcut* globalShortcut() = 0;
+
+    //! 输入注入：把内容"粘贴"到唤起面板之前的前台窗口（API 2 新增）
+    virtual IInputInjector* inputInjector() = 0;
 
     //! 插件私有数据目录（已创建，随插件 id 隔离）
     virtual QString pluginDataDir() const = 0;

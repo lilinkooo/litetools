@@ -66,6 +66,9 @@ public slots:
     //! 从托盘/第二次启动的实例恢复窗口（清掉最小化状态并抢焦点）
     void showFromTray();
 
+    //! 切换到某个页面（宿主页或插件页）；不存在时显示占位页
+    void activatePage(const QString& pageId);
+
 signals:
     //! 用户在托盘菜单里选择"退出"
     void quitRequested();
@@ -84,7 +87,6 @@ private:
     void createTray();
     void hideToTray(const QString& hint);
     void rebuildNavigation();
-    void activatePage(const QString& pageId);
     void updateWindowState();
     void layoutResizeGrips();
     void createResizeGrips();

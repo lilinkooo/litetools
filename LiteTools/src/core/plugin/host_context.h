@@ -27,10 +27,11 @@ class ThemeManager;
       · logger   —— 真实实现，写宿主日志（分类 `lt.plugin.<id>`）；
       · events   —— 宿主 EventBus；
       · storage  —— 真实实现（plugin_kv + 带前缀的表名 + SQL 直通）；
-      · notifier —— 暂以日志代替（Toast 在步骤 9 落地）；
-      · theme    —— 暂为占位实现（令牌体系在步骤 8 落地）。
+      · notifier —— 转成宿主 notificationRequested，由 UI 层决定呈现方式；
+      · theme    —— 转发 ThemeManager 的令牌与主题变更；
+      · globalShortcut / inputInjector —— 平台实现（API 2 新增）。
 
-    后两者会在对应步骤替换为真实实现，接口不变，插件无需改动。
+    \note 平台相关实现放在 src/core/platform，插件只看到 SDK 接口。
 */
 class HostContext final : public plugin::IHostContext
 {
@@ -53,6 +54,8 @@ public:
     plugin::IStorage* storage() override;
     plugin::IThemeAccess* theme() override;
     plugin::INotifier* notifier() override;
+    plugin::IGlobalShortcut* globalShortcut() override;
+    plugin::IInputInjector* inputInjector() override;
 
     QString pluginDataDir() const override;
     QWidget* hostWindow() override;
@@ -69,6 +72,8 @@ private:
     std::unique_ptr<plugin::IStorage> m_storage;
     std::unique_ptr<plugin::IThemeAccess> m_theme;
     std::unique_ptr<plugin::INotifier> m_notifier;
+    std::unique_ptr<plugin::IGlobalShortcut> m_globalShortcut;
+    std::unique_ptr<plugin::IInputInjector> m_inputInjector;
 };
 
 } // namespace litetools

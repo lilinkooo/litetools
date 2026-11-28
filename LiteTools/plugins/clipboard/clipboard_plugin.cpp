@@ -73,11 +73,20 @@ bool ClipboardPlugin::onInitialize(QString* errorMessage)
     m_monitoringEnabled =
         host->storage()->value(QStringLiteral("monitoring"), true).toBool();
 
+    const QString hotkeyText = host->storage()
+                                   ->value(QStringLiteral("hotkey/panel"),
+                                           QStringLiteral("Ctrl+Alt+V"))
+                                   .toString();
+    m_panelHotkey = QKeySequence::fromString(hotkeyText, QKeySequence::PortableText);
+
     host->logger()->info(
-        QStringLiteral("初始化完成：上限 %1 条，忽略连续重复=%2，监听=%3")
+        QStringLiteral("初始化完成：上限 %1 条，忽略连续重复=%2，监听=%3，唤出快捷键=%4")
             .arg(m_maxItems)
             .arg(m_ignoreDuplicates ? QStringLiteral("是") : QStringLiteral("否"))
-            .arg(m_monitoringEnabled ? QStringLiteral("是") : QStringLiteral("否")));
+            .arg(m_monitoringEnabled ? QStringLiteral("是") : QStringLiteral("否"))
+            .arg(m_panelHotkey.isEmpty()
+                     ? QStringLiteral("（未设置）")
+                     : m_panelHotkey.toString(QKeySequence::NativeText)));
 
 #if defined(Q_OS_LINUX)
     if (qEnvironmentVariable("WAYLAND_DISPLAY").isEmpty() == false
@@ -101,15 +110,19 @@ void ClipboardPlugin::onActivate()
             }
         }
     }
+
+    registerHotkey();
 }
 
 void ClipboardPlugin::onDeactivate()
 {
+    unregisterHotkey();
     stop();
 }
 
 void ClipboardPlugin::onShutdown()
 {
+    unregisterHotkey();
     stop();
     m_page = nullptr;
     m_repository.reset();
@@ -360,4 +373,60 @@ void ClipboardPlugin::persistSetting(const QString& key, const QVariant& value)
             host->storage()->setValue(key, value);
         }
     }
+}
+
+void ClipboardPlugin::registerHotkey()
+{
+    litetools::plugin::IHostContext* host = hostContext();
+    if (host == nullptr || host->globalShortcut() == nullptr || m_hotkeyRegistered) {
+        return;
+    }
+
+    if (m_panelHotkey.isEmpty()) {
+        host->logger()->info(
+            QStringLiteral("未设置唤出快捷键（hotkey/panel 为空），跳过全局快捷键注册。"));
+        return;
+    }
+
+    QString error;
+    if (!host->globalShortcut()->registerShortcut(
+            m_panelHotkey, [this]() { onHotkeyTriggered(); }, &error)) {
+        host->logger()->warn(QStringLiteral("全局快捷键 %1 注册失败：%2")
+                                 .arg(m_panelHotkey.toString(QKeySequence::NativeText),
+                                      error));
+        return;
+    }
+
+    m_hotkeyRegistered = true;
+    host->logger()->info(QStringLiteral("已注册全局快捷键 %1（后端 %2）。")
+                             .arg(m_panelHotkey.toString(QKeySequence::NativeText),
+                                  host->globalShortcut()->backendName()));
+}
+
+void ClipboardPlugin::unregisterHotkey()
+{
+    if (!m_hotkeyRegistered) {
+        return;
+    }
+    m_hotkeyRegistered = false;
+
+    litetools::plugin::IHostContext* host = hostContext();
+    if (host != nullptr && host->globalShortcut() != nullptr) {
+        host->globalShortcut()->unregisterShortcut();
+        host->logger()->info(QStringLiteral("已注销全局快捷键。"));
+    }
+}
+
+void ClipboardPlugin::onHotkeyTriggered()
+{
+    litetools::plugin::IHostContext* host = hostContext();
+    if (host == nullptr) {
+        return;
+    }
+
+    host->logger()->info(
+        QStringLiteral("全局快捷键触发：请求打开剪贴板面板（快速面板在下一步接入）。"));
+
+    // 过渡实现：先跳到剪贴板页面，让"快捷键 → 工具"的链路可验证。
+    host->requestNavigation(kPageId);
 }

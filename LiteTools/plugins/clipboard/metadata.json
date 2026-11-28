@@ -2,7 +2,7 @@
   "id": "com.litetools.clipboard",
   "name": "剪贴板历史",
   "version": "0.1.0",
-  "apiVersion": 1,
+  "apiVersion": 2,
   "author": "LiteTools",
   "description": "记录剪贴板文本，支持搜索、置顶与一键复制回剪贴板。",
   "category": "效率",

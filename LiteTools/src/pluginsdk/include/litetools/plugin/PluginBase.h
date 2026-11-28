@@ -18,7 +18,7 @@ namespace plugin {
                          public litetools::plugin::IPageProvider
         {
             Q_OBJECT
-            Q_PLUGIN_METADATA(IID "com.litetools.plugin.IPlugin/1.0" FILE "metadata.json")
+            Q_PLUGIN_METADATA(IID "com.litetools.plugin.IPlugin/2.0" FILE "metadata.json")
             Q_INTERFACES(litetools::plugin::IPlugin litetools::plugin::IPageProvider)
         protected:
             bool onInitialize(QString* errorMessage) override;
