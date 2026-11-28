@@ -1,0 +1,83 @@
+#include "__PLUGIN_NAME___plugin.h"
+
+#include "litetools/plugin/IHostContext.h"
+
+#include <QFile>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QJsonParseError>
+#include <QLabel>
+
+namespace {
+
+const QString kPageId = QStringLiteral("__PAGE_ID__");
+
+/*!
+    从 qrc 读取与 Q_PLUGIN_METADATA 同一份 metadata.json，
+    保证静态元数据与运行期 metadata() 不会漂移。
+*/
+litetools::plugin::PluginMetadata readMetadataFromResource()
+{
+    QFile file(QStringLiteral(":/__PLUGIN_NAME__/metadata.json"));
+    if (!file.open(QIODevice::ReadOnly)) {
+        return {};
+    }
+
+    QJsonParseError parseError{};
+    const QJsonDocument document = QJsonDocument::fromJson(file.readAll(), &parseError);
+    if (parseError.error != QJsonParseError::NoError || !document.isObject()) {
+        return {};
+    }
+    return litetools::plugin::PluginMetadata::fromJson(document.object());
+}
+
+} // namespace
+
+__PLUGIN_CLASS__::__PLUGIN_CLASS__(QObject* parent)
+    : QObject(parent)
+{
+}
+
+litetools::plugin::PluginMetadata __PLUGIN_CLASS__::metadata() const
+{
+    static const litetools::plugin::PluginMetadata cached = readMetadataFromResource();
+    return cached;
+}
+
+QList<litetools::plugin::PageDescriptor> __PLUGIN_CLASS__::pages() const
+{
+    litetools::plugin::PageDescriptor page;
+    page.id = kPageId;
+    page.title = QStringLiteral("__PAGE_TITLE__");
+    page.iconName = QStringLiteral("__PLUGIN_NAME__");
+    page.order = 100;
+    return { page };
+}
+
+QWidget* __PLUGIN_CLASS__::createPage(const QString& pageId, QWidget* parent)
+{
+    if (pageId != kPageId) {
+        return nullptr;
+    }
+
+    // 懒加载：宿主首次进入该页时才调用这里，可以放心做较重的初始化
+    auto* label = new QLabel(QStringLiteral("__PAGE_TITLE__：页面内容待实现"), parent);
+    label->setObjectName(QStringLiteral("pagePlaceholder"));
+    label->setAlignment(Qt::AlignCenter);
+    label->setWordWrap(true);
+    return label;
+}
+
+bool __PLUGIN_CLASS__::onInitialize(QString* errorMessage)
+{
+    litetools::plugin::IHostContext* host = hostContext();
+    if (host == nullptr) {
+        if (errorMessage != nullptr) {
+            *errorMessage = QStringLiteral("宿主上下文为空。");
+        }
+        return false;
+    }
+
+    host->logger()->info(QStringLiteral("__PLUGIN_TITLE__ 插件初始化完成。"));
+    return true;
+}

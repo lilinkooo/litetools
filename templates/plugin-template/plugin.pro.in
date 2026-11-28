@@ -1,0 +1,27 @@
+# ============================================================================
+# __PLUGIN_TITLE__ —— 由模板生成（scripts/new-plugin）
+#
+# 只依赖 Qt 与 src/pluginsdk，不链接宿主任何库。
+# 产物：<repo>/LiteTools_x64/plugins/__PLUGIN_NAME__.dll（Linux: lib__PLUGIN_NAME__.so）
+# ============================================================================
+
+QT += core gui widgets
+
+TEMPLATE = lib
+CONFIG  += plugin
+
+# 必须在引用 BIN_DIR 之前 include
+include(../../common.pri)
+include(../../src/pluginsdk/pluginsdk.pri)
+
+TARGET  = __PLUGIN_NAME__
+DESTDIR = $$BIN_DIR/plugins
+
+INCLUDEPATH += $$PWD
+
+HEADERS += __PLUGIN_NAME___plugin.h
+SOURCES += __PLUGIN_NAME___plugin.cpp
+
+# metadata.json 同时供 moc（静态元数据）与 qrc（运行期 metadata()）使用
+RESOURCES += __PLUGIN_NAME__.qrc
+DISTFILES += metadata.json

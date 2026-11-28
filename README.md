@@ -114,6 +114,25 @@ LiteTools_x64/plugins/
 已被本多模块工程替换，旧源码可从仓库首个提交 `572e713` 取回。
 `LiteTools/LiteTools.pro.user` 是 IDE 自动生成的用户配置，可随时删除重建。
 
+## 插件开发
+
+```powershell
+# 从模板生成新插件（Windows）
+.\scripts\new-plugin.ps1 -Name my-tool -Title "我的工具"
+```
+
+```bash
+# Linux
+./scripts/new-plugin.sh my-tool com.litetools.mytool "我的工具"
+```
+
+生成后在 Qt Creator 里 Run qmake 并构建，产物自动输出到 `LiteTools_x64/plugins/`，
+启动应用即可在导航中看到新页面；启停与失败原因可在「插件管理」页查看。
+
+- 模板：`templates/plugin-template/`
+- 完整指南：[docs/插件开发指南.md](docs/插件开发指南.md)
+- 参考实现：`LiteTools/plugins/hello/`（最小契约）、`LiteTools/plugins/clipboard/`（真实工具）
+
 ## 文档
 
 - [技术栈与平台基线](docs/adr/0001-tech-stack.md)

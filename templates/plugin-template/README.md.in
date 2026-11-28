@@ -1,0 +1,30 @@
+# __PLUGIN_TITLE__ 插件
+
+本目录由 `scripts/new-plugin` 从模板生成。
+
+```
+__PLUGIN_NAME__/
+├─ __PLUGIN_NAME__.pro          # qmake 工程
+├─ __PLUGIN_NAME___plugin.h/.cpp
+├─ metadata.json                # 静态元数据（id / 版本 / apiVersion / 依赖）
+└─ __PLUGIN_NAME__.qrc          # 把 metadata.json 编进资源，供 metadata() 读取
+```
+
+## 构建
+
+在仓库根执行一次 qmake（Qt Creator 中 Run qmake），然后正常构建。
+产物输出到 `LiteTools_x64/plugins/`，宿主启动时自动扫描。
+
+## 下一步
+
+1. 修改 `metadata.json` 的 `name / description / category`；
+2. 在 `pages()` 里调整页面标题与排序；
+3. 在 `createPage()` 里实现真正的内容；
+4. 需要后台能力时再实现 `IBackgroundService`；
+5. 需要配置时把设置项写在插件页内（宿主设置页尚未提供）。
+
+## 约束
+
+- 插件只依赖 Qt 与 `src/pluginsdk/`，不得 include 宿主实现头文件；
+- `Q_PLUGIN_METADATA` 的 IID 必须与 `LT_PLUGIN_IID` 一致；
+- 不要在构造函数里做重活：构造发生在 `instance()`，此时还没有宿主上下文。

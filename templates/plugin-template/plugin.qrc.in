@@ -1,0 +1,5 @@
+<RCC>
+    <qresource prefix="/__PLUGIN_NAME__">
+        <file alias="metadata.json">metadata.json</file>
+    </qresource>
+</RCC>
