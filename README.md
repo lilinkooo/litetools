@@ -1,0 +1,100 @@
+# LiteTools
+
+跨平台（Windows / Linux）通用桌面工具集合。基于 **Qt 5.14.2 Widgets**，qmake 多模块工程，
+插件化扩展（`QPluginLoader` + 统一接口 + 纯头文件 SDK）。
+
+> **当前进度：步骤 2 —— 工程骨架。**
+> 只包含可编译的占位窗口、模块划分与构建脚本；主题、插件系统、工具插件均未实现。
+> 构建与运行由使用者执行，仓库内不做"已验证可运行"的声明。
+
+## 目录
+
+```
+LiteTools/                 # 仓库根（当前目录）
+├─ LiteTools/              # qmake 工程（构建入口 LiteTools/LiteTools.pro）
+│  ├─ LiteTools.pro
+│  ├─ common.pri
+│  ├─ src/
+│  │  ├─ app/              # 可执行程序（装配层）
+│  │  ├─ core/             # 宿主服务（静态库 litetools_core）
+│  │  ├─ ui/               # 窗口与控件（静态库 litetools_ui）
+│  │  └─ pluginsdk/        # 插件 SDK（header-only）
+│  ├─ resources/           # qrc：图标、主题模板
+│  └─ plugins/             # 插件工程（步骤 6 接入）
+├─ LiteTools_x64/          # 编译产物
+├─ scripts/                # 构建 / 清理脚本
+├─ docs/                   # ADR 与约定
+└─ dependence/             # 第三方依赖（git 忽略）
+```
+
+## 环境要求
+
+| 项 | Windows | Linux |
+|---|---|---|
+| Qt | 5.14.2，模块 `core gui widgets`（后续步骤加 `sql`、`svg`） | 同左 |
+| 编译器 | MSVC 2017 15.9+ / 2019，x64 | GCC 9+ |
+| 构建 | `qmake` + `jom` 或 `nmake` | `qmake` + `make` |
+
+后续依赖（步骤 3 起）：**spdlog 1.12.x（header-only）**，放到 `dependence/spdlog/include/spdlog/`。
+`dependence/` 已在 `.gitignore` 中，不随仓库分发。
+
+## 构建
+
+### Windows（在 "x64 Native Tools Command Prompt" 中）
+
+```powershell
+# 在仓库根执行
+.\scripts\build.ps1 -Config Release
+# 或用 -QtDir 指定 Qt 根目录（含 bin\qmake.exe）
+.\scripts\build.ps1 -Config Release -QtDir "D:\app\Qt\5.14.2\msvc2017_64"
+```
+
+### Linux（在仓库根执行）
+
+```bash
+./scripts/build.sh Release
+```
+
+### 手工（影子构建，可选）
+
+> 手工构建前请先创建产物目录 `LiteTools_x64/`（两个脚本会自动创建），否则 `DESTDIR` 无落点。
+
+```bat
+:: Windows，工作目录为仓库根
+mkdir LiteTools_x64
+mkdir build\win-release && cd build\win-release
+qmake ..\..\LiteTools\LiteTools.pro -spec win32-msvc "CONFIG+=release"
+nmake
+```
+
+```bash
+# Linux，工作目录为仓库根
+mkdir -p LiteTools_x64 build/linux-release
+cd build/linux-release
+qmake ../../LiteTools/LiteTools.pro CONFIG+=release
+make -j"$(nproc)"
+```
+
+## 运行
+
+```bash
+LiteTools_x64\LiteTools.exe      # Windows
+./LiteTools_x64/LiteTools        # Linux
+```
+
+当前版本显示一个 1040×700 的占位窗口（标题、窗口图标、两行占位文案）。
+
+## 关于旧模板
+
+原来的 `LiteTools/LiteTools.pro` 与 `main.cpp`、`widget.*` 是 Qt Creator 默认模板生成的单文件工程，
+已被本多模块工程替换，旧源码可从仓库首个提交 `572e713` 取回。
+`LiteTools/LiteTools.pro.user` 是 IDE 自动生成的用户配置，可随时删除重建。
+
+## 文档
+
+- [技术栈与平台基线](docs/adr/0001-tech-stack.md)
+- [插件契约与 ABI](docs/adr/0002-plugin-abi.md)
+- [持久化与日志](docs/adr/0003-storage-and-logging.md)
+- [UI 体系与主题](docs/adr/0004-ui-and-theme.md)
+- [目录结构与命名约定](docs/03-目录结构与命名约定.md)
+- [构建与运行约定](docs/04-构建与运行约定.md)

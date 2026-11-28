@@ -1,31 +1,23 @@
-QT       += core gui
+# ============================================================================
+# LiteTools 顶层工程
+#
+# 模块与依赖（构建顺序即依赖顺序）：
+#   src/core   宿主服务实现        静态库 litetools_core
+#   src/ui     窗口与自绘控件      静态库 litetools_ui（依赖 core）
+#   src/app    可执行程序          只做装配与启动（依赖 core、ui）
+#
+# 插件工程在步骤 6 接入：届时新增 plugins/plugins.pro 并把 plugins 加进 SUBDIRS。
+# 约定与理由见 docs/03-目录结构与命名约定.md、docs/adr/0001-tech-stack.md。
+# ============================================================================
 
-greaterThan(QT_MAJOR_VERSION, 4): QT += widgets
+TEMPLATE = subdirs
+CONFIG  += ordered
 
-CONFIG += c++11
-DESTDIR += ../LiteTools_x64
-# The following define makes your compiler emit warnings if you use
-# any Qt feature that has been marked deprecated (the exact warnings
-# depend on your compiler). Please consult the documentation of the
-# deprecated API in order to know how to port your code away from it.
-DEFINES += QT_DEPRECATED_WARNINGS
+SUBDIRS += core ui app
 
-# You can also make your code fail to compile if it uses deprecated APIs.
-# In order to do so, uncomment the following line.
-# You can also select to disable deprecated APIs only up to a certain version of Qt.
-#DEFINES += QT_DISABLE_DEPRECATED_BEFORE=0x060000    # disables all the APIs deprecated before Qt 6.0.0
+core.subdir = src/core
+ui.subdir   = src/ui
+app.subdir  = src/app
 
-SOURCES += \
-    main.cpp \
-    widget.cpp
-
-HEADERS += \
-    widget.h
-
-FORMS += \
-    widget.ui
-
-# Default rules for deployment.
-qnx: target.path = /tmp/$${TARGET}/bin
-else: unix:!android: target.path = /opt/$${TARGET}/bin
-!isEmpty(target.path): INSTALLS += target
+ui.depends  = core
+app.depends = core ui

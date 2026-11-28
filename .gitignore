@@ -1,0 +1,246 @@
+dependence/
+.gitignore
+*.qmake.stash
+.qtc_clangd/
+
+
+# 操作系统生成的文件
+.DS_Store
+.DS_Store?
+._*
+.Spotlight-V100
+.Trashes
+ehthumbs.db
+Thumbs.db
+
+# 编辑器/IDE 文件
+*.swp
+*.swo
+*~
+*.kate-swp
+*.sublime-workspace
+*.sublime-project
+.idea/
+.vscode/
+
+# 日志文件
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# 包管理文件
+node_modules/
+bower_components/
+*.gem
+*.egg-info/
+
+# 环境文件
+.env
+.venv
+env/
+venv/
+ENV/
+
+## 忽略 Visual Studio 临时文件、生成结果和文件
+## 最新版本请参考 https://github.com/github/gitignore/blob/main/VisualStudio.gitignore
+
+# 用户特定文件
+*.suo
+*.user
+*.userosscache
+*.sln.docstates
+
+# 生成文件
+[Dd]ebug/
+[Dd]ebugPublic/
+[Rr]elease/
+[Rr]eleases/
+x64/
+x86/
+[Ww][Ii][Nn]32/
+[Aa][Rr][Mm]/
+[Aa][Rr][Mm]64/
+bld/
+[Bb]in/
+[Oo]bj/
+[Ll]og/
+[Ll]ogs/
+
+# Visual Studio 2015/2017 缓存/目录
+.vs/
+# Uncomment if you have tasks that create the project's static files in wwwroot
+#wwwroot/
+
+# MSTest 测试结果
+[Tt]est[Rr]esult*/
+[Bb]uild[Ll]og.*
+
+# NUnit
+*.VisualState.xml
+TestResult.xml
+nunit-*.xml
+
+# 构建结果
+*.cache
+*.ilk
+*.meta
+*.obj
+*.pch
+*.pdb
+*.pgc
+*.pgd
+*.rsp
+*.sbr
+*.tlb
+*.tli
+*.tlh
+*.tmp
+*.tmp_proj
+*_wpftmp.csproj
+*.log
+*.vspscc
+*.vssscc
+.builds
+*.pidb
+*.svclog
+*.scc
+
+# 代码分析结果
+*.NativeCodeAnalysis.xml
+*.codeanalysis.xml
+*.lastcodeanalysissucceeded
+
+# 打包文件
+*.appx
+*.appxbundle
+*.publish.xml
+
+# 其他
+ipch/
+*.aps
+*.ncb
+*.opensdf
+*.sdf
+*.cachefile
+*.VC.db
+*.VC.VC.opendb
+
+# CLion 文件 (VS 插件)
+cmake-build-*/
+
+# SQL Server 文件
+*.mdf
+*.ldf
+
+# 业务线应用程序
+*.p12
+*.der
+*.crt
+*.key
+*.pfx
+## Qt 项目忽略规则
+## 最新版本请参考 https://github.com/github/gitignore/blob/main/Qt.gitignore
+
+# 编译生成文件
+*.o
+*.a
+*.so
+*.obj
+*.exe
+*.dll
+
+# Qt Creator 生成文件
+*.pro.user
+*.pro.user.*
+*.qbs.user
+*.qbs.user.*
+*.ide.user
+*.ide.user.*
+
+# 构建目录
+build-*/
+[Bb]uild/
+[Dd]ebug/
+[Rr]elease/
+
+# Qt 特定文件
+Makefile*
+*.moc
+moc_*.cpp
+moc_*.h
+qrc_*.cpp
+ui_*.h
+*.qm
+
+# Qt Creator 项目文件
+*.autosave
+
+# Qt 临时文件
+*.qmlc
+*.jsc
+*.pyc
+
+# Qt 部署文件
+*.dmg
+*.app
+*.ipa
+*.apk
+
+# Qt 测试文件
+*.tlog/
+
+# Qt 资源编译器生成文件
+*.qrc.d
+
+# Qt 元对象编译器生成文件
+moc_*.cxx
+moc_*.h
+
+# Qt 用户界面编译器生成文件
+ui_*.h
+
+# Qt 翻译文件
+*.ts
+*.qm
+
+# Qt 插件
+*.exp
+*.lib
+*.pdb
+
+# 其他忽视文件
+*.vcxproj
+*.vcxproj.*
+*.qtvscr
+DigitalEarth_x64/
+*.sln
+Plugins/Util/controls/fonts/
+Plugins/Util/controls/materialWidgets/icons/*
+DigitalEarth/DigitalEarth_resource.rc
+LiteAgent_x64/
+LiteAgent/qml_qmlcache.qrc
+PROJECT_STRUCTURE_ANALYSIS.md
+LiteTools_x64
+
+# ============================================================================
+# LiteTools 多模块工程（qmake）
+# 构建产物、依赖与运行时数据一律不入库
+# ============================================================================
+build/
+bin/
+dependence/
+
+# 运行时数据（SQLite 与日志，随平台放到用户目录；此处兜底便携模式）
+*.db
+*.db-wal
+*.db-shm
+*.db-journal
+portable.marker
+
+# 构建系统生成
+.qmake.stash
+Makefile*
+*.Debug
+*.Release
+docs/
