@@ -22,7 +22,8 @@ class FileSearchResultModel;
       · 全局快捷键（默认 Ctrl+Alt+F）在光标附近弹出；
       · 输入即搜（250ms 防抖），结果流式填入；
       · ↑/↓ 选择，Enter 打开，Ctrl+Enter 打开所在文件夹；
-      · Esc、点击面板外或再次按快捷键关闭。
+      · Esc、点击面板外或再次按快捷键关闭；
+      · 顶部标题条按住可拖动（无边框弹窗没有系统标题栏）。
 
     搜索范围、排除项与隐藏项取自 FileSearchHost::preferences()，
     与「文件搜索」页共用同一份设置。
@@ -72,7 +73,12 @@ private:
     QTableView* m_view = nullptr;
     QLabel* m_emptyLabel = nullptr;
     QLabel* m_statusLabel = nullptr;
+    QLabel* m_dragBar = nullptr;
     QTimer* m_debounce = nullptr;
+
+    //! 拖动标题条时用来计算窗口新位置
+    bool m_dragging = false;
+    QPoint m_dragOffset;
 
     quint64 m_activeId = 0;
     bool m_running = false;

@@ -202,7 +202,7 @@ void SideNav::rebuild()
 
     m_layout->addStretch(1);
 
-    // 宿主内置页面：插件管理。始终存在，不依赖任何插件。
+    // 宿主内置页面：插件管理与设置。始终存在，不依赖任何插件。
     const QString hostPageId = QString::fromLatin1(kPluginManagementPageId);
     auto* hostItem = new NavItem(hostPageId, QStringLiteral("插件管理"), m_theme, this);
     hostItem->setSelected(hostPageId == m_currentPageId);
@@ -211,6 +211,15 @@ void SideNav::rebuild()
     });
     m_layout->addWidget(hostItem);
     m_items.insert(hostPageId, hostItem);
+
+    const QString settingsPageId = QString::fromLatin1(kSettingsPageId);
+    auto* settingsItem = new NavItem(settingsPageId, QStringLiteral("设置"), m_theme, this);
+    settingsItem->setSelected(settingsPageId == m_currentPageId);
+    connect(settingsItem, &QAbstractButton::clicked, this, [this, settingsPageId]() {
+        emit pageActivated(settingsPageId);
+    });
+    m_layout->addWidget(settingsItem);
+    m_items.insert(settingsPageId, settingsItem);
 }
 
 void SideNav::setCurrentPage(const QString& pageId)

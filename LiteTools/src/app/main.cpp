@@ -49,7 +49,8 @@ int main(int argc, char* argv[])
     }
 
     litetools::MainWindow window(application.pages(), application.plugins(),
-                                 application.theme(), application.settings());
+                                 application.theme(), application.settings(),
+                                 application.paths());
 
     // 托盘可用时隐藏主窗口不算"关闭最后一个窗口"：后台服务（剪贴板监听）要继续跑，
     // 退出只走托盘菜单的"退出"（或用户取消"关闭时隐藏到托盘"后的关闭）。

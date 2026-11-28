@@ -70,6 +70,24 @@ SystemTray::SystemTray(SettingsStore* settings, QObject* parent)
                     emit showWindowRequested();
                 }
             });
+
+    // 设置页也能改这两个开关：保持托盘菜单勾选状态与设置一致
+    if (m_settings != nullptr) {
+        connect(m_settings, &SettingsStore::valueChanged, this, [this](const QString& key) {
+            if (key != kCloseToTrayKey && key != kMinimizeToTrayKey) {
+                return;
+            }
+
+            if (key == kCloseToTrayKey && m_closeToTrayAction != nullptr) {
+                const QSignalBlocker blocker(m_closeToTrayAction);
+                m_closeToTrayAction->setChecked(closeToTray());
+            }
+            if (key == kMinimizeToTrayKey && m_minimizeToTrayAction != nullptr) {
+                const QSignalBlocker blocker(m_minimizeToTrayAction);
+                m_minimizeToTrayAction->setChecked(minimizeToTray());
+            }
+        });
+    }
 }
 
 SystemTray::~SystemTray()

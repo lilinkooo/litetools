@@ -26,6 +26,7 @@ HEADERS += \
     page_ids.h \
     nav/side_nav.h \
     pages/plugin_management_page.h \
+    pages/settings_page.h \
     tray/system_tray.h \
     widgets/icon_button.h \
     widgets/switch_button.h \
@@ -37,6 +38,7 @@ SOURCES += \
     main_window.cpp \
     nav/side_nav.cpp \
     pages/plugin_management_page.cpp \
+    pages/settings_page.cpp \
     tray/system_tray.cpp \
     widgets/icon_button.cpp \
     widgets/switch_button.cpp \

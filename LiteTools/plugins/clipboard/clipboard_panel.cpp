@@ -9,6 +9,7 @@
 #include <QLineEdit>
 #include <QListWidget>
 #include <QListWidgetItem>
+#include <QMouseEvent>
 #include <QScreen>
 #include <QSignalBlocker>
 #include <QTimer>
@@ -67,8 +68,15 @@ ClipboardPanel::ClipboardPanel(ClipboardPageHost* host, bool pasteSupported, QWi
     setFixedSize(kPanelWidth, kPanelHeight);
 
     auto* layout = new QVBoxLayout(this);
-    layout->setContentsMargins(10, 8, 10, 8);
+    layout->setContentsMargins(10, 6, 10, 8);
     layout->setSpacing(6);
+
+    m_dragBar = new QLabel(QStringLiteral("剪贴板"), this);
+    m_dragBar->setObjectName(QStringLiteral("panelDragBar"));
+    m_dragBar->setCursor(Qt::SizeAllCursor);
+    m_dragBar->setToolTip(QStringLiteral("按住可拖动面板"));
+    m_dragBar->installEventFilter(this);
+    layout->addWidget(m_dragBar);
 
     m_searchEdit = new QLineEdit(this);
     m_searchEdit->setObjectName(QStringLiteral("clipboardPanelSearch"));
@@ -203,6 +211,25 @@ void ClipboardPanel::refresh()
 
 bool ClipboardPanel::eventFilter(QObject* watched, QEvent* event)
 {
+    // 拖动标题条：无边框弹窗没有系统标题栏，只能自己处理位移
+    if (watched == m_dragBar) {
+        if (event->type() == QEvent::MouseButtonPress) {
+            auto* mouse = static_cast<QMouseEvent*>(event);
+            if (mouse->button() == Qt::LeftButton) {
+                m_dragging = true;
+                m_dragOffset = mouse->globalPos() - frameGeometry().topLeft();
+                return true;
+            }
+        } else if (event->type() == QEvent::MouseMove && m_dragging) {
+            auto* mouse = static_cast<QMouseEvent*>(event);
+            move(mouse->globalPos() - m_dragOffset);
+            return true;
+        } else if (event->type() == QEvent::MouseButtonRelease) {
+            m_dragging = false;
+            return true;
+        }
+    }
+
     if (event->type() != QEvent::KeyPress) {
         return QWidget::eventFilter(watched, event);
     }

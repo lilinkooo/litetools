@@ -4,6 +4,7 @@
 #include "nav/side_nav.h"
 #include "page_ids.h"
 #include "pages/plugin_management_page.h"
+#include "pages/settings_page.h"
 #include "plugin/page_registry.h"
 #include "theme/theme_manager.h"
 #include "tray/system_tray.h"
@@ -35,18 +36,27 @@ namespace {
 constexpr int kResizeBorder = 5;
 constexpr int kResizeCorner = 10;
 
+//! 宿主内置页面（不来自插件，也不会随插件启停被移除）
+bool isHostPageId(const QString& pageId)
+{
+    return pageId == QLatin1String(kPluginManagementPageId)
+           || pageId == QLatin1String(kSettingsPageId);
+}
+
 } // namespace
 
 MainWindow::MainWindow(PageRegistry* pages,
                        PluginManager* plugins,
                        ThemeManager* theme,
                        SettingsStore* settings,
+                       const AppPaths* paths,
                        QWidget* parent)
     : QMainWindow(parent)
     , m_pages(pages)
     , m_plugins(plugins)
     , m_theme(theme)
     , m_settings(settings)
+    , m_paths(paths)
 {
     setWindowFlags(Qt::Window | Qt::FramelessWindowHint);
     setWindowTitle(QStringLiteral("LiteTools"));
@@ -196,7 +206,7 @@ void MainWindow::rebuildNavigation()
     // 这里销毁已创建的控件，避免页面继续持有失效的插件对象。
     const QStringList createdPageIds = m_createdPages.keys();
     for (const QString& id : createdPageIds) {
-        if (id == QLatin1String(kPluginManagementPageId)) {
+        if (isHostPageId(id)) {
             continue;
         }
         if (m_pages != nullptr && m_pages->page(id) != nullptr) {
@@ -221,7 +231,7 @@ void MainWindow::rebuildNavigation()
         return;
     }
 
-    const bool isHostPage = (m_currentPageId == QLatin1String(kPluginManagementPageId));
+    const bool isHostPage = isHostPageId(m_currentPageId);
     const bool stillExists = isHostPage
                              || ((m_pages != nullptr)
                                  && (m_pages->page(m_currentPageId) != nullptr));
@@ -244,7 +254,7 @@ void MainWindow::activatePage(const QString& pageId)
 
     QWidget* page = m_createdPages.value(pageId, nullptr);
 
-    // 宿主内置页：插件管理
+    // 宿主内置页：插件管理 / 设置
     if (page == nullptr && pageId == QLatin1String(kPluginManagementPageId)) {
         auto* management = new PluginManagementPage(m_plugins, m_theme, m_stack);
         connect(management, &PluginManagementPage::notifyRequested, this,
@@ -252,6 +262,15 @@ void MainWindow::activatePage(const QString& pageId)
                     showToast(title, message, level);
                 });
         page = management;
+    }
+
+    if (page == nullptr && pageId == QLatin1String(kSettingsPageId)) {
+        auto* settings = new SettingsPage(m_settings, m_theme, m_paths, m_stack);
+        connect(settings, &SettingsPage::notifyRequested, this,
+                [this](const QString& title, const QString& message, int level) {
+                    showToast(title, message, level);
+                });
+        page = settings;
     }
 
     if (page == nullptr) {

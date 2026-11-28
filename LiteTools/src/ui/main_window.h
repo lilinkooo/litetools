@@ -12,6 +12,7 @@ class QStackedWidget;
 
 namespace litetools {
 
+class AppPaths;
 class PageRegistry;
 class PluginManager;
 class ResizeGrip;
@@ -53,6 +54,7 @@ public:
                PluginManager* plugins,
                ThemeManager* theme,
                SettingsStore* settings,
+               const AppPaths* paths,
                QWidget* parent = nullptr);
     ~MainWindow() override;
 
@@ -96,6 +98,7 @@ private:
     PluginManager* m_plugins = nullptr;
     ThemeManager* m_theme = nullptr;
     SettingsStore* m_settings = nullptr;
+    const AppPaths* m_paths = nullptr;
 
     QWidget* m_root = nullptr;
     TitleBar* m_titleBar = nullptr;

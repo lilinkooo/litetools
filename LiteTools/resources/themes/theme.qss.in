@@ -400,3 +400,32 @@ QLabel#fileSearchPanelHint {
     background-color: transparent;
     font-size: @font-xs;
 }
+
+/* ---- 设置页 ---- */
+
+QScrollArea#settingsScroll {
+    background: transparent;
+    border: none;
+}
+
+QScrollArea#settingsScroll > QWidget,
+QScrollArea#settingsScroll > QWidget > QWidget {
+    background: transparent;
+}
+
+QLabel#pathValue {
+    color: @text-secondary;
+    background-color: @bg-surface;
+    border: 1px solid @border-subtle;
+    border-radius: @radius-sm;
+    padding: 6px 8px;
+    font-size: @font-sm;
+}
+
+/* ---- 弹窗面板的拖动条 ---- */
+
+QLabel#panelDragBar {
+    color: @text-muted;
+    background-color: transparent;
+    font-size: @font-xs;
+}

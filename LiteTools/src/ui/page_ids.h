@@ -10,6 +10,7 @@ namespace litetools {
     （PageRegistry 目前不校验这一点，属于插件开发者的约定）。
 */
 inline constexpr const char* kPluginManagementPageId = "__host.manage-plugins";
+inline constexpr const char* kSettingsPageId = "__host.settings";
 
 } // namespace litetools
 
