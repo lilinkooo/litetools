@@ -106,9 +106,22 @@ Application::InitResult Application::initialize(QString* errorMessage)
                               .arg(QDir::toNativeSeparators(m_paths->dataDir())));
     logInfo(kAppCategory, QStringLiteral("日志目录：%1")
                               .arg(QDir::toNativeSeparators(m_paths->logDir())));
-    logInfo(kAppCategory, QStringLiteral("运行模式：%1")
-                              .arg(m_paths->isPortable() ? QStringLiteral("便携")
-                                                         : QStringLiteral("标准")));
+
+    if (m_paths->usedFallback()) {
+        logWarn(kAppCategory,
+                QStringLiteral("程序目录不可写，数据与日志已回退到用户目录；"
+                               "如需就地保存，请把程序放到可写目录或使用 --data-dir。"));
+    }
+
+    QString modeDescription;
+    if (m_paths->usedFallback()) {
+        modeDescription = QStringLiteral("用户目录（程序目录不可写，已回退）");
+    } else if (m_paths->isPortable()) {
+        modeDescription = QStringLiteral("程序目录（便携）");
+    } else {
+        modeDescription = QStringLiteral("程序目录");
+    }
+    logInfo(kAppCategory, QStringLiteral("运行模式：%1").arg(modeDescription));
 
     // ---------------------------------------------------------------- 单实例
     m_instance = std::make_unique<SingleInstance>(

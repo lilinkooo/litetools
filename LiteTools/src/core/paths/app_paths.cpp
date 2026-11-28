@@ -2,25 +2,26 @@
 
 #include <QCoreApplication>
 #include <QDir>
+#include <QFile>
 #include <QFileInfo>
 #include <QStandardPaths>
+#include <QStringList>
 #include <QtGlobal>
 
 namespace litetools {
 namespace {
 
-//! 非便携模式下的数据目录（依赖 QCoreApplication 的 org/app 名，必须先设元信息）
+//! 平台标准目录（仅在程序目录不可写时作为回退）
 QString defaultDataDir()
 {
     return QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
 }
 
 /*!
-    非便携模式下的日志目录。
+    平台标准日志目录。
 
-    日志与配置分开是刻意的：Windows 上 %APPDATA% 会漫游，日志不适合跟着走；
-    Linux 上 ~/.local/state 是日志的正确归属（XDG Base Directory 规范）。
-    Qt 5.14 没有通用的 StateLocation 枚举，因此这里按平台取环境变量。
+    Windows 上 %APPDATA% 会漫游，日志不适合跟着走，因此用 %LOCALAPPDATA%；
+    Linux 按 XDG 规范用 ~/.local/state。
 */
 QString defaultLogDir()
 {
@@ -40,6 +41,31 @@ QString defaultLogDir()
 #endif
 }
 
+/*!
+    目录是否可写。
+
+    不能只看 QFileInfo::isWritable()：Windows 上 ACL 与实际创建文件的行为可能不一致
+    （尤其 Program Files）。这里直接创建并删除一个探针文件，结论最可靠。
+*/
+bool canWriteTo(const QString& directory)
+{
+    if (directory.isEmpty()) {
+        return false;
+    }
+    if (!QDir().mkpath(directory)) {
+        return false;
+    }
+
+    QFile probe(QDir(directory).filePath(QStringLiteral(".litetools-write-test")));
+    if (!probe.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+        return false;
+    }
+    probe.write("ok");
+    probe.close();
+    probe.remove();
+    return true;
+}
+
 } // namespace
 
 AppPaths AppPaths::resolve(bool portable, const QString& dataDirOverride)
@@ -47,23 +73,37 @@ AppPaths AppPaths::resolve(bool portable, const QString& dataDirOverride)
     AppPaths paths;
     paths.m_appDir = QCoreApplication::applicationDirPath();
 
-    const bool markerPresent = QFileInfo(
-        QDir(paths.m_appDir).filePath(QStringLiteral("portable.marker"))).exists();
-    paths.m_portable = portable || markerPresent;
-
+    // 显式覆盖优先：用于测试或特殊部署，不参与"是否回退"的判定
     if (!dataDirOverride.isEmpty()) {
-        // 显式覆盖优先，且不再宣称便携模式（覆盖通常是测试或特殊部署）
         paths.m_dataDir = QDir::cleanPath(dataDirOverride);
+        paths.m_logDir = QDir(paths.m_dataDir).filePath(QStringLiteral("logs"));
+        paths.m_local = false;
         paths.m_portable = false;
-    } else if (paths.m_portable) {
-        paths.m_dataDir = QDir(paths.m_appDir).filePath(QStringLiteral("data"));
-    } else {
-        paths.m_dataDir = defaultDataDir();
+        paths.m_fallback = false;
+        paths.m_pluginsDir = QDir(paths.m_appDir).filePath(QStringLiteral("plugins"));
+        paths.m_databasePath = QDir(paths.m_dataDir).filePath(QStringLiteral("litetools.db"));
+        paths.m_lockPath = QDir(paths.m_dataDir).filePath(QStringLiteral("instance.lock"));
+        return paths;
     }
 
-    if (paths.m_portable || !dataDirOverride.isEmpty()) {
-        paths.m_logDir = QDir(paths.m_dataDir).filePath(QStringLiteral("logs"));
+    const bool markerPresent = QFileInfo(
+        QDir(paths.m_appDir).filePath(QStringLiteral("portable.marker"))).exists();
+    const bool localRequested = portable || markerPresent;
+    const bool localWritable = canWriteTo(paths.m_appDir);
+
+    if (localRequested || localWritable) {
+        // 默认路径：数据与日志都放在程序目录
+        paths.m_local = true;
+        paths.m_portable = localRequested;
+        paths.m_fallback = false;
+        paths.m_dataDir = QDir(paths.m_appDir).filePath(QStringLiteral("data"));
+        paths.m_logDir = QDir(paths.m_appDir).filePath(QStringLiteral("logs"));
     } else {
+        // 程序目录不可写且用户没强制便携：回退到平台标准目录，稍后由 Application 告警
+        paths.m_local = false;
+        paths.m_portable = false;
+        paths.m_fallback = true;
+        paths.m_dataDir = defaultDataDir();
         paths.m_logDir = defaultLogDir();
     }
 
@@ -91,6 +131,24 @@ bool AppPaths::ensureDirectories(QString* errorMessage) const
             return false;
         }
     }
+
+    // 数据与日志必须真的可写；插件目录只读（如 Program Files）不影响运行
+    if (!canWriteTo(m_dataDir)) {
+        if (errorMessage != nullptr) {
+            *errorMessage = QStringLiteral("数据目录不可写：%1（便携模式请换到可写目录，"
+                                           "或去掉 --portable 让程序回退到用户目录）")
+                                .arg(QDir::toNativeSeparators(m_dataDir));
+        }
+        return false;
+    }
+    if (!canWriteTo(m_logDir)) {
+        if (errorMessage != nullptr) {
+            *errorMessage = QStringLiteral("日志目录不可写：%1")
+                                .arg(QDir::toNativeSeparators(m_logDir));
+        }
+        return false;
+    }
+
     return true;
 }
 

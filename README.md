@@ -84,6 +84,17 @@ LiteTools_x64\LiteTools.exe      # Windows
 
 当前版本显示一个 1040×700 的占位窗口（标题、窗口图标、两行占位文案）。
 
+数据与日志默认**就地保存**在程序目录：
+
+```
+LiteTools_x64/data/litetools.db
+LiteTools_x64/logs/litetools.log
+LiteTools_x64/plugins/
+```
+
+程序目录不可写时（例如装在 Program Files）会自动回退到用户目录并在日志中告警；
+`--portable` 或 `portable.marker` 可强制就地模式（不可写则直接报错）。
+
 ## 关于旧模板
 
 原来的 `LiteTools/LiteTools.pro` 与 `main.cpp`、`widget.*` 是 Qt Creator 默认模板生成的单文件工程，
