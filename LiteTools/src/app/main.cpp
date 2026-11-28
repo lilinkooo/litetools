@@ -48,7 +48,7 @@ int main(int argc, char* argv[])
         return 1;
     }
 
-    litetools::MainWindow window(application.pages(), application.theme());
+    litetools::MainWindow window(application.pages(), application.plugins(), application.theme());
 
     // 插件通知 -> 主窗口 Toast（先连接，插件初始化期间发出的通知才不会丢）
     QObject::connect(&application, &litetools::Application::notificationRequested,

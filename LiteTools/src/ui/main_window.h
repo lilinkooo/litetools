@@ -11,6 +11,7 @@ class QStackedWidget;
 namespace litetools {
 
 class PageRegistry;
+class PluginManager;
 class ResizeGrip;
 class SideNav;
 class ThemeManager;
@@ -37,7 +38,10 @@ class MainWindow : public QMainWindow
     Q_OBJECT
 
 public:
-    MainWindow(PageRegistry* pages, ThemeManager* theme, QWidget* parent = nullptr);
+    MainWindow(PageRegistry* pages,
+               PluginManager* plugins,
+               ThemeManager* theme,
+               QWidget* parent = nullptr);
     ~MainWindow() override;
 
     //! 显示一条浮层提示；level 0=Info 1=Success 2=Warning 3=Error
@@ -61,6 +65,7 @@ private:
     QWidget* createPlaceholderPage(const QString& text);
 
     PageRegistry* m_pages = nullptr;
+    PluginManager* m_plugins = nullptr;
     ThemeManager* m_theme = nullptr;
 
     QWidget* m_root = nullptr;

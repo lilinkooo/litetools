@@ -1,5 +1,6 @@
 #include "nav/side_nav.h"
 
+#include "page_ids.h"
 #include "plugin/page_registry.h"
 #include "theme/theme_manager.h"
 
@@ -200,6 +201,16 @@ void SideNav::rebuild()
     }
 
     m_layout->addStretch(1);
+
+    // 宿主内置页面：插件管理。始终存在，不依赖任何插件。
+    const QString hostPageId = QString::fromLatin1(kPluginManagementPageId);
+    auto* hostItem = new NavItem(hostPageId, QStringLiteral("插件管理"), m_theme, this);
+    hostItem->setSelected(hostPageId == m_currentPageId);
+    connect(hostItem, &QAbstractButton::clicked, this, [this, hostPageId]() {
+        emit pageActivated(hostPageId);
+    });
+    m_layout->addWidget(hostItem);
+    m_items.insert(hostPageId, hostItem);
 }
 
 void SideNav::setCurrentPage(const QString& pageId)

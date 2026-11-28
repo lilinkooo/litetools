@@ -179,3 +179,64 @@ QStatusBar {
 QSplitter::handle {
     background-color: @border-subtle;
 }
+
+/* ---- 卡片与插件管理页 ---- */
+
+QFrame#card {
+    background-color: @bg-surface;
+    border: 1px solid @border-subtle;
+    border-radius: @radius-md;
+}
+
+QLabel#sectionHeader {
+    color: @text-primary;
+    background-color: transparent;
+    font-size: @font-lg;
+    font-weight: bold;
+}
+
+QLabel#mutedLabel {
+    color: @text-muted;
+    background-color: transparent;
+}
+
+QLabel#errorLabel {
+    color: @danger;
+    background-color: transparent;
+}
+
+QLabel#emptyState {
+    color: @text-muted;
+    background-color: transparent;
+    font-size: @font-lg;
+}
+
+QLabel#pluginName {
+    color: @text-primary;
+    background-color: transparent;
+}
+
+QPushButton#textButton {
+    background-color: transparent;
+    border: none;
+    color: @accent;
+    padding: 4px 10px;
+}
+
+QPushButton#textButton:hover {
+    background-color: @bg-hover;
+    border-radius: @radius-sm;
+}
+
+QScrollArea#managementScroll {
+    background: transparent;
+    border: none;
+}
+
+QScrollArea#managementScroll > QWidget {
+    background: transparent;
+}
+
+QScrollArea#managementScroll > QWidget > QWidget {
+    background: transparent;
+}

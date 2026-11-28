@@ -23,8 +23,11 @@ INCLUDEPATH += \
 
 HEADERS += \
     main_window.h \
+    page_ids.h \
     nav/side_nav.h \
+    pages/plugin_management_page.h \
     widgets/icon_button.h \
+    widgets/switch_button.h \
     widgets/toast.h \
     window/resize_grip.h \
     window/title_bar.h
@@ -32,7 +35,9 @@ HEADERS += \
 SOURCES += \
     main_window.cpp \
     nav/side_nav.cpp \
+    pages/plugin_management_page.cpp \
     widgets/icon_button.cpp \
+    widgets/switch_button.cpp \
     widgets/toast.cpp \
     window/resize_grip.cpp \
     window/title_bar.cpp

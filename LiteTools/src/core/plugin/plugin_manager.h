@@ -154,6 +154,9 @@ public:
     const PluginDescriptor* descriptor(const QString& id) const;
     QList<PluginLoadError> rejectedPlugins() const;
 
+    //! 插件目录（供管理界面展示 / 打开）
+    QString pluginDirectory() const { return m_pluginDirectory; }
+
 signals:
     void pluginLoaded(const QString& pluginId);
     void pluginInitialized(const QString& pluginId);

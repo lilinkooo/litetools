@@ -1,6 +1,8 @@
 #include "main_window.h"
 
 #include "nav/side_nav.h"
+#include "page_ids.h"
+#include "pages/plugin_management_page.h"
 #include "plugin/page_registry.h"
 #include "theme/theme_manager.h"
 #include "widgets/toast.h"
@@ -30,9 +32,13 @@ constexpr int kResizeCorner = 10;
 
 } // namespace
 
-MainWindow::MainWindow(PageRegistry* pages, ThemeManager* theme, QWidget* parent)
+MainWindow::MainWindow(PageRegistry* pages,
+                       PluginManager* plugins,
+                       ThemeManager* theme,
+                       QWidget* parent)
     : QMainWindow(parent)
     , m_pages(pages)
+    , m_plugins(plugins)
     , m_theme(theme)
 {
     setWindowFlags(Qt::Window | Qt::FramelessWindowHint);
@@ -112,7 +118,10 @@ void MainWindow::rebuildNavigation()
         return;
     }
 
-    const bool stillExists = (m_pages != nullptr) && (m_pages->page(m_currentPageId) != nullptr);
+    const bool isHostPage = (m_currentPageId == QLatin1String(kPluginManagementPageId));
+    const bool stillExists = isHostPage
+                             || ((m_pages != nullptr)
+                                 && (m_pages->page(m_currentPageId) != nullptr));
     if (!stillExists) {
         m_currentPageId.clear();
         m_nav->setCurrentPage(QString());
@@ -131,12 +140,26 @@ void MainWindow::activatePage(const QString& pageId)
     }
 
     QWidget* page = m_createdPages.value(pageId, nullptr);
+
+    // 宿主内置页：插件管理
+    if (page == nullptr && pageId == QLatin1String(kPluginManagementPageId)) {
+        auto* management = new PluginManagementPage(m_plugins, m_theme, m_stack);
+        connect(management, &PluginManagementPage::notifyRequested, this,
+                [this](const QString& title, const QString& message, int level) {
+                    showToast(title, message, level);
+                });
+        page = management;
+    }
+
     if (page == nullptr) {
         page = (m_pages != nullptr) ? m_pages->createPage(pageId, m_stack) : nullptr;
-        if (page == nullptr) {
-            page = createPlaceholderPage(
-                QStringLiteral("页面创建失败：%1").arg(pageId));
-        }
+    }
+
+    if (page == nullptr) {
+        page = createPlaceholderPage(QStringLiteral("页面创建失败：%1").arg(pageId));
+    }
+
+    if (!m_createdPages.contains(pageId)) {
         m_stack->addWidget(page);
         m_createdPages.insert(pageId, page);
     }
