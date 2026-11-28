@@ -59,6 +59,28 @@ inline QString countText(int value)
     return QLocale().toString(value);
 }
 
+/*!
+    \brief 扫描速率文本（项/秒）。
+
+    无索引遍历的耗时几乎全在磁盘枚举上，速率是判断"为什么慢"的最直接指标：
+    机械盘常见 2k–10k 项/秒，SSD 常见 30k–150k 项/秒，
+    同目录重复搜索会被系统缓存抬高——所以它只用于观测趋势，不是性能承诺。
+*/
+inline QString rateText(int scanned, qint64 elapsedMs)
+{
+    if (elapsedMs <= 0 || scanned <= 0) {
+        return QStringLiteral("—");
+    }
+
+    const double perSecond =
+        static_cast<double>(scanned) * 1000.0 / static_cast<double>(elapsedMs);
+    if (perSecond < 1.0) {
+        return QStringLiteral("<1 项/秒");
+    }
+    return QStringLiteral("%1 项/秒")
+        .arg(QLocale().toString(static_cast<qlonglong>(perSecond)));
+}
+
 } // namespace filesearch_format
 
 #endif // LITETOOLS_FILESEARCH_FORMAT_H

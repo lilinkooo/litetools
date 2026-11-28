@@ -54,6 +54,7 @@ public:
     void setPreferences(const FileSearchPreferences& prefs) override;
     void clearRecentRoots() override;
     void showQuickPanel() override;
+    void logSearchSummary(int scanned, int matched, qint64 elapsedMs) override;
 
     QKeySequence panelHotkey() const override;
     bool setPanelHotkey(const QKeySequence& sequence) override;

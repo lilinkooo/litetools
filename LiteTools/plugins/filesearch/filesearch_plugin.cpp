@@ -234,6 +234,27 @@ void FileSearchPlugin::clearRecentRoots()
     persistPreferences();
 }
 
+void FileSearchPlugin::logSearchSummary(int scanned, int matched, qint64 elapsedMs)
+{
+    litetools::plugin::IHostContext* host = hostContext();
+    if (host == nullptr || host->logger() == nullptr) {
+        return;
+    }
+
+    const double seconds = static_cast<double>(elapsedMs) / 1000.0;
+    const double perSecond =
+        (elapsedMs > 0) ? (static_cast<double>(scanned) * 1000.0 / static_cast<double>(elapsedMs))
+                        : 0.0;
+
+    host->logger()->info(
+        QStringLiteral("搜索汇总：范围 %1 个，扫描 %2 项，命中 %3 项，用时 %4 秒，平均 %5 项/秒。")
+            .arg(m_prefs.roots.size())
+            .arg(scanned)
+            .arg(matched)
+            .arg(seconds, 0, 'f', 2)
+            .arg(perSecond, 0, 'f', 0));
+}
+
 // ---------------------------------------------------------------------------
 // 全局快捷键与面板
 // ---------------------------------------------------------------------------

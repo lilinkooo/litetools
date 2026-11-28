@@ -564,10 +564,11 @@ void FileSearchPage::onProgressChanged(quint64 searchId,
         return;
     }
 
-    setStatus(QStringLiteral("扫描 %1 项 · 命中 %2 项 · %3 秒")
+    setStatus(QStringLiteral("扫描 %1 项 · 命中 %2 项 · %3 秒 · %4")
                   .arg(filesearch_format::countText(scanned),
                        filesearch_format::countText(matched),
-                       QString::number(elapsedMs / 1000.0, 'f', 1)));
+                       QString::number(elapsedMs / 1000.0, 'f', 1),
+                       filesearch_format::rateText(scanned, elapsedMs)));
 }
 
 void FileSearchPage::onSearchFinished(quint64 searchId,
@@ -586,10 +587,12 @@ void FileSearchPage::onSearchFinished(quint64 searchId,
     setRunning(false);
     updateEmptyState();
 
-    const QString base = QStringLiteral("扫描 %1 项 · 命中 %2 项 · %3 秒")
-                             .arg(filesearch_format::countText(scanned),
-                                  filesearch_format::countText(matched),
-                                  QString::number(elapsedMs / 1000.0, 'f', 1));
+    const QString base =
+        QStringLiteral("扫描 %1 项 · 命中 %2 项 · %3 秒 · %4")
+            .arg(filesearch_format::countText(scanned),
+                 filesearch_format::countText(matched),
+                 QString::number(elapsedMs / 1000.0, 'f', 2),
+                 filesearch_format::rateText(scanned, elapsedMs));
 
     QString text;
     if (canceled) {
@@ -607,6 +610,11 @@ void FileSearchPage::onSearchFinished(quint64 searchId,
     }
     setStatus(text);
     m_invalidRootNotice.clear();
+
+    // 性能观测点：写进插件日志，便于事后回答"为什么这次这么慢"
+    if (m_host != nullptr) {
+        m_host->logSearchSummary(scanned, matched, elapsedMs);
+    }
 }
 
 void FileSearchPage::setRunning(bool running)

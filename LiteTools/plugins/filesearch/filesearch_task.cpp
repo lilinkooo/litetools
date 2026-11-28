@@ -221,12 +221,9 @@ void FileSearchTask::run()
             const QFileInfo info = iterator.fileInfo();
 
             const bool isDir = info.isDir();
-            const bool isLink = info.isSymLink();
-
-            // 链接目录会形成环（Windows 的 junction 尤其常见），既不进入也不列出
-            if (isLink && isDir) {
-                continue;
-            }
+            // 链接目录（含 Windows junction）一律不进入：AppData 里的 junction 会成环。
+            // 但把它作为一条结果列出来是安全的，用户也能看到并打开这个链接。
+            const bool isLinkDir = info.isSymLink() && isDir;
 
             ++scanned;
 
@@ -235,7 +232,7 @@ void FileSearchTask::run()
                 continue;
             }
 
-            if (isDir && !isLink
+            if (isDir && !isLinkDir
                 && (m_query.maxDepth <= 0 || current.depth + 1 <= m_query.maxDepth)) {
                 stack.append({ info.absoluteFilePath(), current.depth + 1 });
             }

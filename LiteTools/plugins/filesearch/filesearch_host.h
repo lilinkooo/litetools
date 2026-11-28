@@ -39,6 +39,14 @@ public:
     //! 页面按钮 → 打开快速面板（不依赖全局快捷键）
     virtual void showQuickPanel() = 0;
 
+    /*!
+        \brief 把一次搜索的汇总写进插件日志（性能观测点）。
+
+        用户看不到日志，但排查"为什么某次搜索慢"时，
+        扫描数/命中数/耗时是唯一可回溯的客观数据。
+    */
+    virtual void logSearchSummary(int scanned, int matched, qint64 elapsedMs) = 0;
+
     // ---- 全局快捷键
 
     virtual QKeySequence panelHotkey() const = 0;
