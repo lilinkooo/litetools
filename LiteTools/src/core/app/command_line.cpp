@@ -36,6 +36,11 @@ bool parseCommandLine(CommandLineOptions* options, QString* errorMessage)
         QStringLiteral("覆盖数据目录（测试用）"),
         QStringLiteral("path"));
 
+    const QCommandLineOption themeOption(
+        QStringLiteral("theme"),
+        QStringLiteral("设置主题：light / dark / system（会写入本地设置）"),
+        QStringLiteral("mode"));
+
     const QCommandLineOption listPluginsOption(
         QStringLiteral("list-plugins"),
         QStringLiteral("列出插件及其状态后退出（不显示窗口）"));
@@ -52,6 +57,7 @@ bool parseCommandLine(CommandLineOptions* options, QString* errorMessage)
     parser.addOption(portableOption);
     parser.addOption(resetConfigOption);
     parser.addOption(dataDirOption);
+    parser.addOption(themeOption);
     parser.addOption(listPluginsOption);
     parser.addOption(disablePluginOption);
     parser.addOption(enablePluginOption);
@@ -75,6 +81,7 @@ bool parseCommandLine(CommandLineOptions* options, QString* errorMessage)
     options->portable = parser.isSet(portableOption);
     options->resetConfig = parser.isSet(resetConfigOption);
     options->dataDir = parser.value(dataDirOption);
+    options->theme = parser.value(themeOption);
 
     options->listPlugins = parser.isSet(listPluginsOption);
     options->disablePlugins = parser.values(disablePluginOption);

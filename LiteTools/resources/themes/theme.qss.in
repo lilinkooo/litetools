@@ -1,0 +1,155 @@
+/* ============================================================================
+   LiteTools 基础样式模板
+
+   `@token` 会在运行期被 ThemeManager 替换为当前主题的令牌值
+   （深浅两套令牌见 src/core/theme/theme_tokens.cpp）。
+   不要在这里写死颜色；新增样式一律使用已有令牌，缺令牌时日志会告警。
+   ============================================================================ */
+
+QWidget {
+    background-color: @bg-canvas;
+    color: @text-primary;
+    font-size: @font-md;
+}
+
+QMainWindow,
+QDialog {
+    background-color: @bg-canvas;
+}
+
+QLabel {
+    background-color: transparent;
+    color: @text-primary;
+}
+
+QLabel#placeholderLabel {
+    color: @text-secondary;
+    font-size: @font-xl;
+}
+
+QToolTip {
+    background-color: @bg-elevated;
+    color: @text-primary;
+    border: 1px solid @border-default;
+    border-radius: @radius-sm;
+    padding: @space-2;
+}
+
+QPushButton {
+    background-color: @bg-surface;
+    color: @text-primary;
+    border: 1px solid @border-default;
+    border-radius: @radius-sm;
+    padding: 6px 12px;
+}
+
+QPushButton:hover {
+    background-color: @bg-hover;
+    border-color: @border-strong;
+}
+
+QPushButton:pressed {
+    background-color: @bg-pressed;
+}
+
+QPushButton:disabled {
+    color: @text-disabled;
+    border-color: @border-subtle;
+}
+
+QLineEdit,
+QPlainTextEdit,
+QTextEdit {
+    background-color: @bg-surface;
+    color: @text-primary;
+    border: 1px solid @border-default;
+    border-radius: @radius-sm;
+    padding: 6px 8px;
+    selection-background-color: @accent;
+    selection-color: @text-inverse;
+}
+
+QLineEdit:focus,
+QPlainTextEdit:focus,
+QTextEdit:focus {
+    border-color: @border-focus;
+}
+
+QCheckBox,
+QRadioButton {
+    background-color: transparent;
+    color: @text-primary;
+    spacing: @space-2;
+}
+
+QMenu {
+    background-color: @bg-elevated;
+    border: 1px solid @border-default;
+}
+
+QMenu::item {
+    padding: 6px 24px 6px 12px;
+}
+
+QMenu::item:selected {
+    background-color: @bg-selected;
+    color: @text-primary;
+}
+
+QMenu::separator {
+    height: 1px;
+    background-color: @border-subtle;
+    margin: @space-1 0;
+}
+
+QScrollBar:vertical {
+    background: transparent;
+    width: 10px;
+    margin: 0;
+}
+
+QScrollBar::handle:vertical {
+    background-color: @border-strong;
+    border-radius: 5px;
+    min-height: 24px;
+}
+
+QScrollBar::handle:vertical:hover {
+    background-color: @text-muted;
+}
+
+QScrollBar:horizontal {
+    background: transparent;
+    height: 10px;
+    margin: 0;
+}
+
+QScrollBar::handle:horizontal {
+    background-color: @border-strong;
+    border-radius: 5px;
+    min-width: 24px;
+}
+
+QScrollBar::handle:horizontal:hover {
+    background-color: @text-muted;
+}
+
+QScrollBar::add-line,
+QScrollBar::sub-line {
+    width: 0;
+    height: 0;
+}
+
+QScrollBar::add-page,
+QScrollBar::sub-page {
+    background: transparent;
+}
+
+QStatusBar {
+    background-color: @bg-surface;
+    color: @text-secondary;
+}
+
+QSplitter::handle {
+    background-color: @border-subtle;
+}

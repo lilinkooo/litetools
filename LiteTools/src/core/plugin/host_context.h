@@ -14,6 +14,7 @@ namespace litetools {
 
 class Database;
 class EventBus;
+class ThemeManager;
 
 /*!
     \brief IHostContext 的实现：插件访问宿主能力的唯一通道（每个插件一个实例）。
@@ -37,6 +38,7 @@ public:
     HostContext(QString pluginId,
                 Database* database,
                 EventBus* eventBus,
+                ThemeManager* themeManager,
                 const QString& dataRoot,
                 QWidget* hostWindow,
                 std::function<void(const QString&)> navigationHandler);

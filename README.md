@@ -103,6 +103,7 @@ LiteTools_x64/plugins/
 | `--portable` | 强制数据/日志放程序目录，不允许回退 |
 | `--data-dir <path>` | 覆盖数据目录（日志进 `<path>/logs`） |
 | `--reset-config` | 启动时清空本地设置 |
+| `--theme <light\|dark\|system>` | 设置主题并持久化 |
 | `--list-plugins` | 列出插件及状态后退出（不显示窗口） |
 | `--disable-plugin <id>` | 禁用插件（可重复，状态持久化） |
 | `--enable-plugin <id>` | 启用插件（可重复，状态持久化） |

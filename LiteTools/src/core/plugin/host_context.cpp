@@ -4,12 +4,14 @@
 #include "db/database.h"
 #include "event/event_bus.h"
 #include "log/logger.h"
+#include "theme/theme_manager.h"
 
 #include "litetools/plugin/plugin_version.h"
 
 #include <QDateTime>
 #include <QDir>
 #include <QHash>
+#include <QObject>
 #include <QSqlError>
 #include <QSqlQuery>
 #include <QSqlRecord>
@@ -224,32 +226,59 @@ private:
 };
 
 // ---------------------------------------------------------------------------
-// 主题：步骤 8 前的占位实现（返回调用方给出的默认值）
+// 主题：转发到 ThemeManager；订阅主题变更并在析构时自动断开
 // ---------------------------------------------------------------------------
-class ThemeAccessStub final : public plugin::IThemeAccess
+class ThemeAccessImpl final : public QObject, public plugin::IThemeAccess
 {
 public:
-    bool isDark() const override { return false; }
+    explicit ThemeAccessImpl(ThemeManager* manager)
+        : m_manager(manager)
+    {
+        if (m_manager != nullptr) {
+            connect(m_manager, &ThemeManager::themeChanged, this, [this]() {
+                for (const std::function<void()>& handler : m_handlers) {
+                    if (handler) {
+                        handler();
+                    }
+                }
+            });
+        }
+    }
+
+    bool isDark() const override
+    {
+        return (m_manager != nullptr) && m_manager->isDark();
+    }
 
     QColor color(const QString& token, const QColor& fallback) const override
     {
-        Q_UNUSED(token)
-        return fallback;
+        return (m_manager != nullptr) ? m_manager->color(token, fallback) : fallback;
     }
 
     int metric(const QString& token, int fallback) const override
     {
-        Q_UNUSED(token)
-        return fallback;
+        return (m_manager != nullptr) ? m_manager->metric(token, fallback) : fallback;
     }
 
     int addChangeHandler(std::function<void()> handler) override
     {
-        Q_UNUSED(handler)
-        return 0;
+        if (!handler) {
+            return 0;
+        }
+        const int id = m_nextId++;
+        m_handlers.insert(id, std::move(handler));
+        return id;
     }
 
-    void removeChangeHandler(int handlerId) override { Q_UNUSED(handlerId) }
+    void removeChangeHandler(int handlerId) override
+    {
+        m_handlers.remove(handlerId);
+    }
+
+private:
+    ThemeManager* m_manager = nullptr;
+    QHash<int, std::function<void()>> m_handlers;
+    int m_nextId = 1;
 };
 
 // ---------------------------------------------------------------------------
@@ -287,6 +316,7 @@ private:
 HostContext::HostContext(QString pluginId,
                          Database* database,
                          EventBus* eventBus,
+                         ThemeManager* themeManager,
                          const QString& dataRoot,
                          QWidget* hostWindow,
                          std::function<void(const QString&)> navigationHandler)
@@ -297,7 +327,7 @@ HostContext::HostContext(QString pluginId,
 {
     m_logger = std::make_unique<PluginLogger>(m_pluginId);
     m_storage = std::make_unique<PluginStorage>(m_pluginId, database);
-    m_theme = std::make_unique<ThemeAccessStub>();
+    m_theme = std::make_unique<ThemeAccessImpl>(themeManager);
     m_notifier = std::make_unique<NotifierStub>(m_pluginId);
 
     m_pluginDataDir = QDir(dataRoot).filePath(QStringLiteral("plugins/") + m_pluginId);

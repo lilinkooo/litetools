@@ -17,6 +17,7 @@ struct CommandLineOptions
     bool portable = false;     //!< --portable：数据/日志放在可执行文件旁
     bool resetConfig = false;  //!< --reset-config：启动时清空本地设置
     QString dataDir;           //!< --data-dir <path>：覆盖数据目录（测试用）
+    QString theme;             //!< --theme <light|dark|system>：设置并持久化主题
 
     bool listPlugins = false;        //!< --list-plugins：列出插件后退出
     QStringList disablePlugins;      //!< --disable-plugin <id>（可重复）

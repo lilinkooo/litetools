@@ -12,6 +12,7 @@
 #include "plugin/page_registry.h"
 #include "plugin/plugin_manager.h"
 #include "plugin/plugin_state_store.h"
+#include "theme/theme_manager.h"
 #include "version.h"
 
 #include <QApplication>
@@ -210,6 +211,27 @@ Application::InitResult Application::initialize(QString* errorMessage)
         }
     }
 
+    // ---------------------------------------------------------------- 主题
+    // 必须早于窗口创建：全局 QSS 与 QPalette 要在控件构造前就位
+    m_theme = std::make_unique<ThemeManager>(m_settings.get(), this);
+
+    bool themeApplied = false;
+    if (!m_options->theme.isEmpty()) {
+        ThemeMode requested = ThemeMode::System;
+        if (ThemeManager::parseMode(m_options->theme, &requested)) {
+            // 命令行设置同样持久化：没有设置界面时，这是配置默认主题的入口
+            m_theme->setMode(requested, true);
+            themeApplied = true;
+        } else {
+            logWarn(kAppCategory,
+                    QStringLiteral("无法识别的 --theme 值：%1（应为 light/dark/system），已忽略。")
+                        .arg(m_options->theme));
+        }
+    }
+    if (!themeApplied) {
+        m_theme->applyInitialTheme();
+    }
+
     // ---------------------------------------------------------------- 事件与页面
     // 事件总线与页面登记表必须先于插件管理器存在：HostContext 会引用它们
     m_events = std::make_unique<EventBus>(this);
@@ -241,6 +263,7 @@ Application::InitResult Application::initialize(QString* errorMessage)
             pluginId,
             m_database.get(),
             m_events.get(),
+            m_theme.get(),
             m_paths->dataDir(),
             m_hostWindow,
             [this](const QString& pageId) { emit navigationRequested(pageId); });

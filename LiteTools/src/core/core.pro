@@ -43,7 +43,9 @@ HEADERS += \
     plugin/host_context.h \
     plugin/page_registry.h \
     plugin/plugin_manager.h \
-    plugin/plugin_state_store.h
+    plugin/plugin_state_store.h \
+    theme/theme_manager.h \
+    theme/theme_tokens.h
 
 SOURCES += \
     app/application.cpp \
@@ -58,4 +60,6 @@ SOURCES += \
     plugin/host_context.cpp \
     plugin/page_registry.cpp \
     plugin/plugin_manager.cpp \
-    plugin/plugin_state_store.cpp
+    plugin/plugin_state_store.cpp \
+    theme/theme_manager.cpp \
+    theme/theme_tokens.cpp

@@ -19,6 +19,7 @@ class PluginManager;
 class PluginStateStore;
 class SettingsStore;
 class SingleInstance;
+class ThemeManager;
 struct CommandLineOptions;
 
 /*!
@@ -70,6 +71,7 @@ public:
 
     EventBus* events() const { return m_events.get(); }
     PageRegistry* pages() const { return m_pages.get(); }
+    ThemeManager* theme() const { return m_theme.get(); }
 
     //! 是否处于降级模式（日志或数据库不可用）
     bool isDegraded() const { return m_degraded; }
@@ -92,6 +94,7 @@ private:
     std::unique_ptr<SettingsStore> m_settings;
     std::unique_ptr<EventBus> m_events;
     std::unique_ptr<PageRegistry> m_pages;
+    std::unique_ptr<ThemeManager> m_theme;
     std::unique_ptr<PluginStateStore> m_pluginStates;
     std::unique_ptr<PluginManager> m_plugins;
     std::unique_ptr<SingleInstance> m_instance;
