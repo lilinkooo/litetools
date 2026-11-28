@@ -1,15 +1,19 @@
 #include "clipboard_plugin.h"
 
+#include "clipboard_panel.h"
+
 #include "litetools/plugin/IHostContext.h"
 
 #include <QClipboard>
 #include <QCryptographicHash>
+#include <QCursor>
 #include <QDateTime>
 #include <QFile>
 #include <QGuiApplication>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QJsonParseError>
+#include <QTimer>
 #include <QWidget>
 #include <QtGlobal>
 
@@ -117,6 +121,7 @@ void ClipboardPlugin::onActivate()
 void ClipboardPlugin::onDeactivate()
 {
     unregisterHotkey();
+    hidePanel();
     stop();
 }
 
@@ -124,6 +129,11 @@ void ClipboardPlugin::onShutdown()
 {
     unregisterHotkey();
     stop();
+    hidePanel();
+
+    delete m_panel;
+    m_panel = nullptr;
+
     m_page = nullptr;
     m_repository.reset();
 }
@@ -237,12 +247,14 @@ void ClipboardPlugin::onClipboardChanged()
     notifyPageChanged();
 }
 
-QList<ClipboardEntry> ClipboardPlugin::entries(const QString& search) const
+QList<ClipboardEntry> ClipboardPlugin::entries(const QString& search, int limit) const
 {
     if (!m_repository) {
         return {};
     }
-    return m_repository->entries(search, m_maxItems);
+
+    const int effective = (limit > 0) ? std::min(limit, m_maxItems) : m_maxItems;
+    return m_repository->entries(search, effective);
 }
 
 void ClipboardPlugin::copyEntry(qint64 id)
@@ -252,27 +264,32 @@ void ClipboardPlugin::copyEntry(qint64 id)
     }
 
     const QString text = m_repository->textById(id);
-    if (text.isEmpty()) {
+    if (text.isEmpty() || !copyTextToClipboard(text)) {
         return;
     }
-
-    QClipboard* clipboard = QGuiApplication::clipboard();
-    if (clipboard == nullptr) {
-        return;
-    }
-
-    m_suppressCapture = true;
-    clipboard->setText(text);
-    m_suppressCapture = false;
-
-    m_lastHash = QString::fromLatin1(
-        QCryptographicHash::hash(text.toUtf8(), QCryptographicHash::Sha1).toHex());
 
     if (litetools::plugin::IHostContext* host = hostContext()) {
         host->notifier()->notify(QStringLiteral("剪贴板"),
                                  QStringLiteral("已复制到剪贴板"),
                                  litetools::plugin::NotificationLevel::Success);
     }
+}
+
+bool ClipboardPlugin::copyTextToClipboard(const QString& text)
+{
+    QClipboard* clipboard = QGuiApplication::clipboard();
+    if (clipboard == nullptr) {
+        return false;
+    }
+
+    // 自己写剪贴板时抑制采集，避免把"复制历史记录"又记成一条新记录
+    m_suppressCapture = true;
+    clipboard->setText(text);
+    m_suppressCapture = false;
+
+    m_lastHash = QString::fromLatin1(
+        QCryptographicHash::hash(text.toUtf8(), QCryptographicHash::Sha1).toHex());
+    return true;
 }
 
 void ClipboardPlugin::setPinned(qint64 id, bool pinned)
@@ -419,14 +436,93 @@ void ClipboardPlugin::unregisterHotkey()
 
 void ClipboardPlugin::onHotkeyTriggered()
 {
-    litetools::plugin::IHostContext* host = hostContext();
-    if (host == nullptr) {
+    if (hostContext() == nullptr) {
         return;
     }
 
-    host->logger()->info(
-        QStringLiteral("全局快捷键触发：请求打开剪贴板面板（快速面板在下一步接入）。"));
+    // 与系统剪贴板一致的开关行为：面板已打开时再按一次就收起
+    if (m_panel != nullptr && m_panel->isVisible()) {
+        m_panel->hide();
+        return;
+    }
 
-    // 过渡实现：先跳到剪贴板页面，让"快捷键 → 工具"的链路可验证。
-    host->requestNavigation(kPageId);
+    showPanel();
+}
+
+void ClipboardPlugin::showPanel()
+{
+    litetools::plugin::IHostContext* host = hostContext();
+    if (host == nullptr || !m_repository) {
+        return;
+    }
+
+    if (m_panel == nullptr) {
+        const bool pasteSupported = (host->inputInjector() != nullptr)
+                                    && host->inputInjector()->isPasteSupported();
+        m_panel = new ClipboardPanel(this, pasteSupported);
+        connect(m_panel, &ClipboardPanel::entryAccepted,
+                this, &ClipboardPlugin::onPanelAccepted);
+    }
+
+    // 面板显示后会抢走焦点，必须先记录"唤起前的前台窗口"
+    m_panelTarget = (host->inputInjector() != nullptr)
+                        ? host->inputInjector()->captureForegroundWindow()
+                        : 0;
+
+    m_panel->popupAt(QCursor::pos());
+
+    host->logger()->info(QStringLiteral("剪贴板面板已唤起（目标窗口%1）。")
+                             .arg(m_panelTarget != 0 ? QStringLiteral("已记录")
+                                                     : QStringLiteral("未知")));
+}
+
+void ClipboardPlugin::hidePanel()
+{
+    if (m_panel != nullptr) {
+        m_panel->hide();
+    }
+}
+
+void ClipboardPlugin::onPanelAccepted(qint64 id, bool paste)
+{
+    litetools::plugin::IHostContext* host = hostContext();
+    if (host == nullptr || !m_repository) {
+        return;
+    }
+
+    const QString text = m_repository->textById(id);
+    if (text.isEmpty() || !copyTextToClipboard(text)) {
+        return;
+    }
+
+    if (!paste) {
+        host->logger()->info(QStringLiteral("面板选择：已复制到剪贴板（仅复制）。"));
+        return;
+    }
+
+    litetools::plugin::IInputInjector* injector = host->inputInjector();
+    if (injector == nullptr || !injector->isPasteSupported()) {
+        host->logger()->info(
+            QStringLiteral("面板选择：当前会话不支持自动粘贴，已仅复制。"));
+        return;
+    }
+
+    if (m_panelTarget == 0 || !injector->restoreForegroundWindow(m_panelTarget)) {
+        host->logger()->warn(
+            QStringLiteral("面板选择：无法恢复目标窗口焦点，已仅复制。"));
+        return;
+    }
+
+    m_panelTarget = 0;
+
+    host->logger()->info(QStringLiteral("面板选择：已恢复目标窗口，准备注入 Ctrl+V。"));
+    QTimer::singleShot(120, this, [this]() {
+        litetools::plugin::IHostContext* current = hostContext();
+        if (current == nullptr || current->inputInjector() == nullptr) {
+            return;
+        }
+        const bool injected = current->inputInjector()->sendPaste();
+        current->logger()->info(injected ? QStringLiteral("已注入 Ctrl+V。")
+                                         : QStringLiteral("注入 Ctrl+V 失败。"));
+    });
 }

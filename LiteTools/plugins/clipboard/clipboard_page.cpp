@@ -1,8 +1,9 @@
 #include "clipboard_page.h"
 
+#include "clipboard_text.h"
+
 #include <QAction>
 #include <QCheckBox>
-#include <QDateTime>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QLineEdit>
@@ -15,23 +16,6 @@
 #include <QSpinBox>
 #include <QTimer>
 #include <QVBoxLayout>
-
-namespace {
-
-QString makePreview(const QString& text)
-{
-    QString preview = text;
-    preview.replace(QLatin1Char('\n'), QLatin1Char(' '));
-    preview.replace(QLatin1Char('\r'), QLatin1Char(' '));
-    preview.replace(QLatin1Char('\t'), QLatin1Char(' '));
-    preview = preview.simplified();
-    if (preview.size() > 160) {
-        preview = preview.left(160) + QStringLiteral("…");
-    }
-    return preview;
-}
-
-} // namespace
 
 ClipboardPage::ClipboardPage(ClipboardPageHost* host, QWidget* parent)
     : QWidget(parent)
@@ -155,11 +139,11 @@ void ClipboardPage::refresh()
 
     m_list->clear();
     for (const ClipboardEntry& entry : entries) {
-        const QString time = QDateTime::fromSecsSinceEpoch(entry.createdAt)
-                                 .toString(QStringLiteral("MM-dd HH:mm"));
+        const QString time = clipboard_text::timeLabel(entry.createdAt);
         const QString prefix = entry.pinned ? QStringLiteral("★ ") : QString();
         auto* item = new QListWidgetItem(
-            QStringLiteral("%1%2    (%3)").arg(prefix, makePreview(entry.text), time),
+            QStringLiteral("%1%2    (%3)")
+                .arg(prefix, clipboard_text::preview(entry.text, 160), time),
             m_list);
         item->setData(Qt::UserRole, entry.id);
         item->setData(Qt::UserRole + 1, entry.pinned);

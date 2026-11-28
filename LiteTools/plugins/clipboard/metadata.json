@@ -4,7 +4,7 @@
   "version": "0.1.0",
   "apiVersion": 2,
   "author": "LiteTools",
-  "description": "记录剪贴板文本，支持搜索、置顶与一键复制回剪贴板。",
+  "description": "记录剪贴板文本，支持搜索、置顶，并可用全局快捷键在光标处唤起快速面板直接粘贴。",
   "category": "效率",
   "icon": "clipboard",
   "dependencies": [],

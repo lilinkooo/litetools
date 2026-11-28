@@ -18,6 +18,8 @@
 #include "litetools/plugin/PluginBase.h"
 #include "litetools/plugin/plugin_sdk.h"
 
+class ClipboardPanel;
+
 /*!
     \brief 剪贴板历史插件。
 
@@ -25,13 +27,14 @@
 
       · IBackgroundService：监听 QClipboard::dataChanged，写入历史；
       · IPageProvider：贡献"剪贴板"页面（搜索 / 置顶 / 删除 / 复制回剪贴板）；
-      · ClipboardPageHost：页面与插件之间的窄接口，避免页面直接依赖插件类；
+      · ClipboardPageHost：页面与快速面板之间的窄接口，避免 UI 依赖插件类；
       · 全局快捷键的使用者：activate() 时向宿主注册（默认 Ctrl+Alt+V），
-        触发后先跳到剪贴板页面；"光标处弹出快速面板"在下一步替换这段逻辑。
+        触发后在光标处弹出快速面板；选中记录后经 IInputInjector
+        把内容粘贴回唤起前的窗口。
 
     平台提示：Wayland 下应用失焦时通常读不到系统剪贴板，记录会不全；
-    全局快捷键在 Wayland 下也不可用（宿主会返回明确原因）。
-    插件不伪造支持，只在日志与页面空态中提示；真正的开关留给用户。
+    全局快捷键与自动粘贴在 Wayland 下不可用（宿主会返回明确原因）。
+    插件不伪造支持，只在日志与面板提示中说明，真正的开关留给用户。
 */
 class ClipboardPlugin : public QObject,
                         public litetools::plugin::PluginBase,
@@ -59,7 +62,7 @@ public:
     void stop() override;
 
     // ---- ClipboardPageHost
-    QList<ClipboardEntry> entries(const QString& search) const override;
+    QList<ClipboardEntry> entries(const QString& search, int limit = 0) const override;
     void copyEntry(qint64 id) override;
     void setPinned(qint64 id, bool pinned) override;
     void removeEntry(qint64 id) override;
@@ -87,8 +90,17 @@ private:
     void unregisterHotkey();
     void onHotkeyTriggered();
 
+    void showPanel();
+    void hidePanel();
+    void onPanelAccepted(qint64 id, bool paste);
+    bool copyTextToClipboard(const QString& text);
+
     std::unique_ptr<ClipboardRepository> m_repository;
     QPointer<ClipboardPage> m_page;
+    ClipboardPanel* m_panel = nullptr;
+
+    //! 唤起面板前记录的前台窗口（不透明句柄，仅本次流程有效）
+    quintptr m_panelTarget = 0;
 
     bool m_monitoring = false;
     bool m_monitoringEnabled = true;

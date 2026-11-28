@@ -265,3 +265,51 @@ QListWidget#clipboardList::item:selected {
     background-color: @bg-selected;
     color: @text-primary;
 }
+
+/* ---- 剪贴板快速面板（全局快捷键唤起） ---- */
+
+QWidget#clipboardPanel {
+    background-color: @bg-elevated;
+    border: 1px solid @border-default;
+}
+
+QLineEdit#clipboardPanelSearch {
+    background-color: transparent;
+    border: none;
+    border-bottom: 1px solid @border-subtle;
+    border-radius: 0;
+    padding: 8px 6px;
+    font-size: @font-md;
+}
+
+QLineEdit#clipboardPanelSearch:focus {
+    border-bottom: 1px solid @border-focus;
+}
+
+QListWidget#clipboardPanelList {
+    background-color: transparent;
+    border: none;
+    outline: none;
+    padding: 2px 0;
+}
+
+QListWidget#clipboardPanelList::item {
+    color: @text-primary;
+    padding: 7px 10px;
+    border-radius: @radius-sm;
+}
+
+QListWidget#clipboardPanelList::item:hover {
+    background-color: @bg-hover;
+}
+
+QListWidget#clipboardPanelList::item:selected {
+    background-color: @bg-selected;
+    color: @text-primary;
+}
+
+QLabel#clipboardPanelHint {
+    color: @text-muted;
+    background-color: transparent;
+    font-size: @font-xs;
+}
