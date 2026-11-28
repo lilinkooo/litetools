@@ -225,19 +225,22 @@ void FileSearchPanel::startSearch()
         return;
     }
 
-    const QString root = m_host->searchRoot();
-    if (root.isEmpty()) {
+    // 与页面共用同一份设置：范围、排除项、隐藏项都立即生效
+    const FileSearchPreferences prefs = m_host->preferences();
+    const QStringList roots = filesearch::existingDirectories(prefs.roots);
+    if (roots.isEmpty()) {
         m_statusLabel->setText(
             QStringLiteral("尚未设置搜索范围：请先在「文件搜索」页选择文件夹。"));
         return;
     }
 
     FileSearchQuery query;
-    query.rootPath = root;
+    query.rootPaths = roots;
     query.keyword = m_searchEdit->text().trimmed();
-    query.includeFiles = true;
-    query.includeDirs = true;
+    query.matchCase = prefs.matchCase;
+    query.includeHidden = prefs.includeHidden;
     query.maxResults = kPanelResultLimit;
+    query.excludePatterns = prefs.excludes;
 
     m_model->clearResults();
     updateEmptyState();

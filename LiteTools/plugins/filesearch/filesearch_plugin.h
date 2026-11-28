@@ -8,6 +8,7 @@
 #include <QString>
 
 #include "filesearch_host.h"
+#include "filesearch_preferences.h"
 
 #include "litetools/plugin/IPageProvider.h"
 #include "litetools/plugin/PluginBase.h"
@@ -19,16 +20,15 @@ class FileSearchPanel;
 /*!
     \brief 文件搜索插件。
 
-    两个角色：
+    职责：
 
       · IPageProvider：贡献「文件搜索」页面（完整条件与结果表）；
-      · FileSearchHost：页面与快速面板之间的窄接口（搜索范围、快捷键状态）。
+      · FileSearchHost：页面与快速面板共用的窄接口；
+      · 设置持久化：范围、排除项、过滤条件、快捷键都落在 plugin_kv；
+      · 全局快捷键（默认 Ctrl+Alt+F）：在光标处唤起快速面板。
 
-    全局快捷键（默认 Ctrl+Alt+F）唤起光标处的快速面板；面板与页面各自
-    持有一个检索引擎，互不干扰。快捷键注册失败不影响页面内搜索。
-
-    \note 快捷键会持久化到 `hotkey/panel`；搜索范围的持久化与多根目录
-          留在阶段 3。
+    最近使用范围由插件自动维护：每次保存设置时把实际用到的目录并入历史
+    （去重、最多 8 条），页面从 preferences() 读取。
 */
 class FileSearchPlugin : public QObject,
                          public litetools::plugin::PluginBase,
@@ -50,9 +50,15 @@ public:
     QWidget* createPage(const QString& pageId, QWidget* parent) override;
 
     // ---- FileSearchHost
-    QString searchRoot() const override;
-    void setSearchRoot(const QString& root) override;
+    FileSearchPreferences preferences() const override;
+    void setPreferences(const FileSearchPreferences& prefs) override;
+    void clearRecentRoots() override;
     void showQuickPanel() override;
+
+    QKeySequence panelHotkey() const override;
+    bool setPanelHotkey(const QKeySequence& sequence) override;
+    void setHotkeySuspended(bool suspended) override;
+    bool hotkeySupported() const override;
     QString hotkeyStatus() const override;
 
 protected:
@@ -62,20 +68,23 @@ protected:
     void onShutdown() override;
 
 private:
+    void loadPreferences();
+    void persistPreferences();
+
     bool applyHotkey(QString* errorMessage = nullptr);
     void unregisterHotkey();
     void onHotkeyTriggered();
     void showPanel();
     void hidePanel();
     void destroyPanel();
-    void persistSetting(const QString& key, const QVariant& value);
 
     QPointer<FileSearchPage> m_page;
     FileSearchPanel* m_panel = nullptr;
 
-    QString m_searchRoot;
+    FileSearchPreferences m_prefs;
     QKeySequence m_panelHotkey;
     bool m_hotkeyRegistered = false;
+    bool m_hotkeySuspended = false;
     QString m_hotkeyStatus;
 };
 

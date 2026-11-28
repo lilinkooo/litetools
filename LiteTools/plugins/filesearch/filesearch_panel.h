@@ -24,7 +24,8 @@ class FileSearchResultModel;
       · ↑/↓ 选择，Enter 打开，Ctrl+Enter 打开所在文件夹；
       · Esc、点击面板外或再次按快捷键关闭。
 
-    搜索范围取自 FileSearchHost::searchRoot()（页面最近一次使用的目录）。
+    搜索范围、排除项与隐藏项取自 FileSearchHost::preferences()，
+    与「文件搜索」页共用同一份设置。
     面板自带一个 FileSearchEngine，与页面互不干扰。
 */
 class FileSearchPanel : public QWidget

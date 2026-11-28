@@ -11,22 +11,31 @@
 #include <QComboBox>
 #include <QDesktopServices>
 #include <QDir>
+#include <QEvent>
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QGuiApplication>
 #include <QHBoxLayout>
 #include <QHeaderView>
+#include <QKeySequenceEdit>
 #include <QLabel>
 #include <QLineEdit>
 #include <QMenu>
 #include <QProcess>
 #include <QProgressBar>
 #include <QPushButton>
-#include <QRegularExpression>
+#include <QSignalBlocker>
 #include <QSpinBox>
 #include <QTableView>
 #include <QUrl>
 #include <QVBoxLayout>
+
+namespace {
+
+//! 范围内多个目录的显示分隔符
+const QChar kRootSeparator = QLatin1Char(';');
+
+} // namespace
 
 FileSearchPage::FileSearchPage(FileSearchHost* host, QWidget* parent)
     : QWidget(parent)
@@ -34,6 +43,7 @@ FileSearchPage::FileSearchPage(FileSearchHost* host, QWidget* parent)
 {
     buildUi();
     connectSignals();
+    loadPreferences();
     updateEmptyState();
 }
 
@@ -43,7 +53,7 @@ void FileSearchPage::buildUi()
 
     auto* rootLayout = new QVBoxLayout(this);
     rootLayout->setContentsMargins(24, 20, 24, 20);
-    rootLayout->setSpacing(12);
+    rootLayout->setSpacing(10);
 
     // ---------------------------------------------------------------- 标题行
     auto* headerRow = new QHBoxLayout();
@@ -76,16 +86,16 @@ void FileSearchPage::buildUi()
 
     m_scopeEdit = new QLineEdit(this);
     m_scopeEdit->setObjectName(QStringLiteral("fileSearchScope"));
-    m_scopeEdit->setPlaceholderText(QStringLiteral("选择要搜索的文件夹"));
-    // 优先沿用面板/上一次使用的范围，没有则退回用户主目录
-    const QString initialRoot = (m_host != nullptr && !m_host->searchRoot().isEmpty())
-                                    ? m_host->searchRoot()
-                                    : QDir::homePath();
-    m_scopeEdit->setText(QDir::toNativeSeparators(initialRoot));
+    m_scopeEdit->setPlaceholderText(
+        QStringLiteral("文件夹路径，多个用 ; 分隔（例如 D:\\work; E:\\docs）"));
     scopeRow->addWidget(m_scopeEdit, 1);
 
     m_browseButton = new QPushButton(QStringLiteral("浏览…"), this);
     scopeRow->addWidget(m_browseButton);
+
+    m_recentButton = new QPushButton(QStringLiteral("最近 ▾"), this);
+    m_recentButton->setCursor(Qt::PointingHandCursor);
+    scopeRow->addWidget(m_recentButton);
 
     rootLayout->addLayout(scopeRow);
 
@@ -114,7 +124,7 @@ void FileSearchPage::buildUi()
 
     rootLayout->addLayout(queryRow);
 
-    // ---------------------------------------------------------------- 选项行
+    // ---------------------------------------------------------------- 过滤行
     auto* filterRow = new QHBoxLayout();
     filterRow->setSpacing(10);
 
@@ -135,7 +145,7 @@ void FileSearchPage::buildUi()
 
     m_extensionsEdit = new QLineEdit(this);
     m_extensionsEdit->setPlaceholderText(QStringLiteral("png;jpg（空=全部）"));
-    m_extensionsEdit->setMaximumWidth(180);
+    m_extensionsEdit->setMaximumWidth(170);
     filterRow->addWidget(m_extensionsEdit);
 
     m_hiddenCheck = new QCheckBox(QStringLiteral("包含隐藏项"), this);
@@ -149,15 +159,61 @@ void FileSearchPage::buildUi()
     filterRow->addWidget(limitLabel);
 
     m_limitSpin = new QSpinBox(this);
-    m_limitSpin->setRange(100, 50000);
+    m_limitSpin->setRange(FileSearchPreferences::kMinResults,
+                          FileSearchPreferences::kMaxResults);
     m_limitSpin->setSingleStep(1000);
-    m_limitSpin->setValue(2000);
     m_limitSpin->setSuffix(QStringLiteral(" 条"));
     m_limitSpin->setMaximumWidth(120);
     filterRow->addWidget(m_limitSpin);
 
     filterRow->addStretch(1);
     rootLayout->addLayout(filterRow);
+
+    // ---------------------------------------------------------------- 排除行
+    auto* excludeRow = new QHBoxLayout();
+    excludeRow->setSpacing(10);
+
+    auto* excludeLabel = new QLabel(QStringLiteral("排除"), this);
+    excludeLabel->setObjectName(QStringLiteral("mutedLabel"));
+    excludeRow->addWidget(excludeLabel);
+
+    m_excludesEdit = new QLineEdit(this);
+    m_excludesEdit->setPlaceholderText(
+        QStringLiteral("按名称排除，如 node_modules;.git;*.tmp（目录会整棵跳过）"));
+    m_excludesEdit->setClearButtonEnabled(true);
+    excludeRow->addWidget(m_excludesEdit, 1);
+
+    rootLayout->addLayout(excludeRow);
+
+    // -------------------------------------------------------------- 快捷键行
+    auto* hotkeyRow = new QHBoxLayout();
+    hotkeyRow->setSpacing(10);
+
+    auto* hotkeyLabel = new QLabel(QStringLiteral("唤出快捷键"), this);
+    hotkeyLabel->setObjectName(QStringLiteral("mutedLabel"));
+    hotkeyRow->addWidget(hotkeyLabel);
+
+    m_hotkeyEdit = new QKeySequenceEdit(this);
+    m_hotkeyEdit->setObjectName(QStringLiteral("hotkeyEdit"));
+    m_hotkeyEdit->setMaximumWidth(180);
+    hotkeyRow->addWidget(m_hotkeyEdit);
+
+    m_hotkeyResetButton = new QPushButton(QStringLiteral("恢复默认"), this);
+    m_hotkeyResetButton->setObjectName(QStringLiteral("textButton"));
+    m_hotkeyResetButton->setCursor(Qt::PointingHandCursor);
+    hotkeyRow->addWidget(m_hotkeyResetButton);
+
+    m_hotkeyDisableButton = new QPushButton(QStringLiteral("禁用"), this);
+    m_hotkeyDisableButton->setObjectName(QStringLiteral("textButton"));
+    m_hotkeyDisableButton->setCursor(Qt::PointingHandCursor);
+    hotkeyRow->addWidget(m_hotkeyDisableButton);
+
+    m_hotkeyLabel = new QLabel(this);
+    m_hotkeyLabel->setObjectName(QStringLiteral("mutedLabel"));
+    m_hotkeyLabel->setWordWrap(true);
+    hotkeyRow->addWidget(m_hotkeyLabel, 1);
+
+    rootLayout->addLayout(hotkeyRow);
 
     // ---------------------------------------------------------------- 状态行
     auto* statusRow = new QHBoxLayout();
@@ -167,11 +223,6 @@ void FileSearchPage::buildUi()
     m_statusLabel->setObjectName(QStringLiteral("fileSearchStatus"));
     m_statusLabel->setWordWrap(true);
     statusRow->addWidget(m_statusLabel, 1);
-
-    m_hotkeyLabel = new QLabel(this);
-    m_hotkeyLabel->setObjectName(QStringLiteral("mutedLabel"));
-    m_hotkeyLabel->setWordWrap(true);
-    statusRow->addWidget(m_hotkeyLabel);
 
     m_progress = new QProgressBar(this);
     m_progress->setRange(0, 0); // 不确定进度：目录规模未知
@@ -197,6 +248,7 @@ void FileSearchPage::buildUi()
     m_view->setTextElideMode(Qt::ElideMiddle);
     m_view->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
     m_view->setContextMenuPolicy(Qt::CustomContextMenu);
+    m_view->setMinimumHeight(120);
     m_view->verticalHeader()->setVisible(false);
     m_view->verticalHeader()->setDefaultSectionSize(26);
 
@@ -232,6 +284,7 @@ void FileSearchPage::connectSignals()
     m_engine = new FileSearchEngine(this);
 
     connect(m_browseButton, &QPushButton::clicked, this, &FileSearchPage::browseScope);
+    connect(m_recentButton, &QPushButton::clicked, this, &FileSearchPage::showRecentMenu);
     connect(m_searchButton, &QPushButton::clicked, this, &FileSearchPage::startSearch);
     connect(m_stopButton, &QPushButton::clicked, this, &FileSearchPage::stopSearch);
     connect(m_clearButton, &QPushButton::clicked, this, [this]() {
@@ -256,77 +309,115 @@ void FileSearchPage::connectSignals()
 
     connect(m_panelButton, &QPushButton::clicked, this, [this]() {
         if (m_host != nullptr) {
-            // 先把当前范围交给面板，避免面板用上一次的目录
-            m_host->setSearchRoot(buildQuery().rootPath);
+            // 先把当前条件交给插件，面板才会用同一份范围与排除项
+            persistPreferences();
             m_host->showQuickPanel();
         }
     });
 
+    // 勾选/下拉立即持久化：这类"默认偏好"改动不依赖是否发起搜索
+    connect(m_hiddenCheck, &QCheckBox::toggled, this, [this]() { persistPreferences(); });
+    connect(m_caseCheck, &QCheckBox::toggled, this, [this]() { persistPreferences(); });
+    connect(m_typeCombo, QOverload<int>::of(&QComboBox::currentIndexChanged),
+            this, [this](int) { persistPreferences(); });
+
+    connect(m_hotkeyEdit, &QKeySequenceEdit::editingFinished,
+            this, &FileSearchPage::applyHotkeyFromEdit);
+    connect(m_hotkeyResetButton, &QPushButton::clicked, this, &FileSearchPage::resetHotkey);
+    connect(m_hotkeyDisableButton, &QPushButton::clicked,
+            this, &FileSearchPage::disableHotkey);
+    m_hotkeyEdit->installEventFilter(this);
+}
+
+void FileSearchPage::loadPreferences()
+{
+    if (m_host == nullptr) {
+        return;
+    }
+
+    const FileSearchPreferences prefs = m_host->preferences();
+
+    const QSignalBlocker hiddenBlocker(m_hiddenCheck);
+    const QSignalBlocker caseBlocker(m_caseCheck);
+    const QSignalBlocker typeBlocker(m_typeCombo);
+    const QSignalBlocker hotkeyBlocker(m_hotkeyEdit);
+
+    QStringList roots = prefs.roots;
+    if (roots.isEmpty()) {
+        roots = QStringList{ QDir::homePath() };
+    }
+    m_scopeEdit->setText(QDir::toNativeSeparators(roots.join(kRootSeparator)));
+    m_excludesEdit->setText(prefs.excludes.join(kRootSeparator));
+    m_typeCombo->setCurrentIndex(qBound(0, prefs.typeFilter, 2));
+    m_extensionsEdit->setText(prefs.extensions);
+    m_hiddenCheck->setChecked(prefs.includeHidden);
+    m_caseCheck->setChecked(prefs.matchCase);
+    m_limitSpin->setValue(qBound(FileSearchPreferences::kMinResults,
+                                 prefs.maxResults,
+                                 FileSearchPreferences::kMaxResults));
+    m_hotkeyEdit->setKeySequence(m_host->panelHotkey());
+
+    const bool supported = m_host->hotkeySupported();
+    m_hotkeyEdit->setEnabled(supported);
+    m_hotkeyResetButton->setEnabled(supported);
+    m_hotkeyDisableButton->setEnabled(supported);
+    if (!supported) {
+        const QString hint =
+            QStringLiteral("当前会话不支持全局快捷键；可用「打开面板」手动唤起。");
+        m_hotkeyEdit->setToolTip(hint);
+        m_hotkeyResetButton->setToolTip(hint);
+        m_hotkeyDisableButton->setToolTip(hint);
+    }
+
     updateHotkeyLabel();
 }
 
-void FileSearchPage::updateHotkeyLabel()
+FileSearchPreferences FileSearchPage::collectPreferences() const
 {
-    if (m_hotkeyLabel == nullptr) {
-        return;
+    FileSearchPreferences prefs;
+    if (m_host != nullptr) {
+        // 以插件中的 current 为基线，保留它维护的 recentRoots
+        prefs = m_host->preferences();
     }
 
-    if (m_host == nullptr) {
-        m_hotkeyLabel->clear();
-        return;
-    }
-
-    m_hotkeyLabel->setText(QStringLiteral("唤出快捷键：%1").arg(m_host->hotkeyStatus()));
+    prefs.roots = filesearch::splitPatterns(m_scopeEdit->text());
+    prefs.excludes = filesearch::splitPatterns(m_excludesEdit->text());
+    prefs.includeHidden = m_hiddenCheck->isChecked();
+    prefs.matchCase = m_caseCheck->isChecked();
+    prefs.typeFilter = m_typeCombo->currentIndex();
+    prefs.extensions = m_extensionsEdit->text().trimmed();
+    prefs.maxResults = m_limitSpin->value();
+    return prefs;
 }
 
-void FileSearchPage::detachHost()
+void FileSearchPage::persistPreferences()
 {
-    m_shutDown = true;
-
-    if (m_engine != nullptr) {
-        m_engine->cancelAndWait();
-    }
-
-    m_host = nullptr;
-    m_searchButton->setEnabled(false);
-    m_stopButton->setEnabled(false);
-    m_panelButton->setEnabled(false);
-    m_progress->setVisible(false);
-    if (m_hotkeyLabel != nullptr) {
-        m_hotkeyLabel->clear();
-    }
-    setStatus(QStringLiteral("插件已停用。"));
-}
-
-void FileSearchPage::browseScope()
-{
-    const QString start = QDir::fromNativeSeparators(m_scopeEdit->text().trimmed());
-    const QString chosen = QFileDialog::getExistingDirectory(
-        this,
-        QStringLiteral("选择搜索范围"),
-        QDir(start).exists() ? start : QDir::homePath());
-
-    if (!chosen.isEmpty()) {
-        m_scopeEdit->setText(QDir::toNativeSeparators(chosen));
+    if (m_host != nullptr) {
+        m_host->setPreferences(collectPreferences());
     }
 }
 
-FileSearchQuery FileSearchPage::buildQuery() const
+FileSearchQuery FileSearchPage::buildQuery(QStringList* invalidRoots) const
 {
+    const FileSearchPreferences prefs = collectPreferences();
+
     FileSearchQuery query;
-
-    const QString rawRoot = m_scopeEdit->text().trimmed();
-    if (!rawRoot.isEmpty()) {
-        query.rootPath = QDir::cleanPath(
-            QDir(QDir::fromNativeSeparators(rawRoot)).absolutePath());
+    query.rootPaths = filesearch::existingDirectories(prefs.roots);
+    if (invalidRoots != nullptr) {
+        for (const QString& root : prefs.roots) {
+            if (!query.rootPaths.contains(root)) {
+                invalidRoots->append(root);
+            }
+        }
     }
 
     query.keyword = m_keywordEdit->text().trimmed();
-    query.matchCase = m_caseCheck->isChecked();
-    query.includeHidden = m_hiddenCheck->isChecked();
-    query.maxResults = m_limitSpin->value();
+    query.matchCase = prefs.matchCase;
+    query.includeHidden = prefs.includeHidden;
+    query.maxResults = prefs.maxResults;
+    query.excludePatterns = prefs.excludes;
 
-    switch (m_typeCombo->currentIndex()) {
+    switch (prefs.typeFilter) {
     case 1:
         query.includeFiles = true;
         query.includeDirs = false;
@@ -341,13 +432,67 @@ FileSearchQuery FileSearchPage::buildQuery() const
         break;
     }
 
-    const QString extensions = m_extensionsEdit->text().trimmed();
+    const QString extensions = prefs.extensions.trimmed();
     if (!extensions.isEmpty()) {
-        query.extensions = extensions.split(QRegularExpression(QStringLiteral("[;,\\s]+")),
-                                           Qt::SkipEmptyParts);
+        query.extensions = filesearch::splitPatterns(extensions);
     }
 
     return query;
+}
+
+void FileSearchPage::browseScope()
+{
+    const QStringList current = filesearch::splitPatterns(m_scopeEdit->text());
+    const QString start = current.isEmpty() ? QString() : current.first();
+
+    const QString chosen = QFileDialog::getExistingDirectory(
+        this,
+        QStringLiteral("选择搜索范围"),
+        QDir(start).exists() ? start : QDir::homePath());
+
+    if (chosen.isEmpty()) {
+        return;
+    }
+
+    // 已有其它范围时追加，便于一次搜多个目录；重复则只保留一份
+    QStringList roots = current;
+    const QString normalized = QDir::cleanPath(chosen);
+    if (!roots.contains(normalized)) {
+        roots.append(normalized);
+    }
+
+    m_scopeEdit->setText(QDir::toNativeSeparators(roots.join(kRootSeparator)));
+}
+
+void FileSearchPage::showRecentMenu()
+{
+    if (m_host == nullptr) {
+        return;
+    }
+
+    const QStringList recent = m_host->preferences().recentRoots;
+
+    QMenu menu(this);
+    if (recent.isEmpty()) {
+        QAction* empty = menu.addAction(QStringLiteral("（还没有历史范围）"));
+        empty->setEnabled(false);
+    } else {
+        for (const QString& root : recent) {
+            QAction* action = menu.addAction(QDir::toNativeSeparators(root));
+            connect(action, &QAction::triggered, this, [this, root]() {
+                m_scopeEdit->setText(QDir::toNativeSeparators(root));
+            });
+        }
+        menu.addSeparator();
+        QAction* clearAction = menu.addAction(QStringLiteral("清空历史"));
+        connect(clearAction, &QAction::triggered, this, [this]() {
+            if (m_host != nullptr) {
+                m_host->clearRecentRoots();
+            }
+        });
+    }
+
+    menu.exec(m_recentButton->mapToGlobal(QPoint(0, m_recentButton->height())));
 }
 
 void FileSearchPage::startSearch()
@@ -356,15 +501,21 @@ void FileSearchPage::startSearch()
         return;
     }
 
-    const FileSearchQuery query = buildQuery();
+    QStringList invalidRoots;
+    const FileSearchQuery query = buildQuery(&invalidRoots);
+
+    m_invalidRootNotice.clear();
+    if (!invalidRoots.isEmpty()) {
+        m_invalidRootNotice =
+            QStringLiteral("（已跳过不存在的范围：%1）")
+                .arg(QDir::toNativeSeparators(invalidRoots.join(kRootSeparator)));
+    }
+
+    // 每次搜索都把当前条件落盘，同时让插件把新范围并入「最近」
+    persistPreferences();
 
     clearResults();
     m_hasEverSearched = true;
-
-    // 让快速面板沿用这次选择的范围
-    if (m_host != nullptr && !query.rootPath.isEmpty()) {
-        m_host->setSearchRoot(query.rootPath);
-    }
 
     QString error;
     const quint64 id = m_engine->start(query, &error);
@@ -440,18 +591,22 @@ void FileSearchPage::onSearchFinished(quint64 searchId,
                                   filesearch_format::countText(matched),
                                   QString::number(elapsedMs / 1000.0, 'f', 1));
 
+    QString text;
     if (canceled) {
-        setStatus(QStringLiteral("已停止：%1").arg(base));
-        return;
+        text = QStringLiteral("已停止：%1").arg(base);
+    } else if (truncated) {
+        text = QStringLiteral("已达结果上限 %1 条：%2")
+                   .arg(filesearch_format::countText(m_limitSpin->value()), base);
+    } else {
+        text = QStringLiteral("完成：%1").arg(base);
     }
 
-    if (truncated) {
-        setStatus(QStringLiteral("已达结果上限 %1 条：%2")
-                      .arg(filesearch_format::countText(m_limitSpin->value()), base));
-        return;
+    if (!m_invalidRootNotice.isEmpty()) {
+        text += QLatin1Char(' ');
+        text += m_invalidRootNotice;
     }
-
-    setStatus(QStringLiteral("完成：%1").arg(base));
+    setStatus(text);
+    m_invalidRootNotice.clear();
 }
 
 void FileSearchPage::setRunning(bool running)
@@ -463,8 +618,10 @@ void FileSearchPage::setRunning(bool running)
     // 运行中禁止改条件：否则"看到的进度"与"实际条件"不一致，容易误判
     m_scopeEdit->setEnabled(!running);
     m_browseButton->setEnabled(!running);
+    m_recentButton->setEnabled(!running);
     m_typeCombo->setEnabled(!running);
     m_extensionsEdit->setEnabled(!running);
+    m_excludesEdit->setEnabled(!running);
     m_hiddenCheck->setEnabled(!running);
     m_caseCheck->setEnabled(!running);
     m_limitSpin->setEnabled(!running);
@@ -490,7 +647,8 @@ void FileSearchPage::updateEmptyState()
     if (m_running) {
         m_emptyLabel->setText(QStringLiteral("正在扫描…"));
     } else if (m_hasEverSearched) {
-        m_emptyLabel->setText(QStringLiteral("没有匹配项。\n换个关键字、放宽类型/扩展名限制，或勾选「包含隐藏项」。"));
+        m_emptyLabel->setText(QStringLiteral(
+            "没有匹配项。\n换个关键字、放宽类型/扩展名限制，或检查「排除」规则。"));
     } else {
         m_emptyLabel->setText(
             QStringLiteral("还没有结果。\n选择文件夹、输入关键字后点击「搜索」。"));
@@ -500,6 +658,89 @@ void FileSearchPage::updateEmptyState()
 void FileSearchPage::setStatus(const QString& text)
 {
     m_statusLabel->setText(text);
+}
+
+void FileSearchPage::updateHotkeyLabel()
+{
+    if (m_hotkeyLabel == nullptr) {
+        return;
+    }
+
+    if (m_host == nullptr) {
+        m_hotkeyLabel->clear();
+        return;
+    }
+
+    m_hotkeyLabel->setText(QStringLiteral("状态：%1").arg(m_host->hotkeyStatus()));
+}
+
+void FileSearchPage::applyHotkeyFromEdit()
+{
+    if (m_host == nullptr) {
+        return;
+    }
+
+    QKeySequence sequence = m_hotkeyEdit->keySequence();
+    if (sequence.count() > 1) {
+        // 全局快捷键只接受单组组合键
+        sequence = QKeySequence(sequence[0]);
+        const QSignalBlocker blocker(m_hotkeyEdit);
+        m_hotkeyEdit->setKeySequence(sequence);
+    }
+
+    // 录制结束：恢复注册并立即应用
+    m_host->setHotkeySuspended(false);
+    if (!m_host->setPanelHotkey(sequence)) {
+        const QSignalBlocker blocker(m_hotkeyEdit);
+        m_hotkeyEdit->setKeySequence(m_host->panelHotkey());
+    }
+    updateHotkeyLabel();
+}
+
+void FileSearchPage::resetHotkey()
+{
+    if (m_host == nullptr) {
+        return;
+    }
+
+    const QKeySequence defaultKey(QStringLiteral("Ctrl+Alt+F"));
+    {
+        const QSignalBlocker blocker(m_hotkeyEdit);
+        m_hotkeyEdit->setKeySequence(defaultKey);
+    }
+    m_host->setHotkeySuspended(false);
+    m_host->setPanelHotkey(defaultKey);
+    updateHotkeyLabel();
+}
+
+void FileSearchPage::disableHotkey()
+{
+    if (m_host == nullptr) {
+        return;
+    }
+
+    {
+        const QSignalBlocker blocker(m_hotkeyEdit);
+        m_hotkeyEdit->setKeySequence(QKeySequence());
+    }
+    m_host->setHotkeySuspended(false);
+    m_host->setPanelHotkey(QKeySequence());
+    updateHotkeyLabel();
+}
+
+bool FileSearchPage::eventFilter(QObject* watched, QEvent* event)
+{
+    if (watched == m_hotkeyEdit && m_host != nullptr) {
+        if (event->type() == QEvent::FocusIn) {
+            m_host->setHotkeySuspended(true);
+            updateHotkeyLabel();
+        } else if (event->type() == QEvent::FocusOut) {
+            m_host->setHotkeySuspended(false);
+            updateHotkeyLabel();
+        }
+    }
+
+    return QWidget::eventFilter(watched, event);
 }
 
 int FileSearchPage::currentRow() const
@@ -570,4 +811,26 @@ void FileSearchPage::showContextMenu(const QPoint& position)
     } else if (chosen == copyAction) {
         copyCurrentPath();
     }
+}
+
+void FileSearchPage::detachHost()
+{
+    m_shutDown = true;
+
+    if (m_engine != nullptr) {
+        m_engine->cancelAndWait();
+    }
+
+    m_host = nullptr;
+    m_searchButton->setEnabled(false);
+    m_stopButton->setEnabled(false);
+    m_panelButton->setEnabled(false);
+    m_progress->setVisible(false);
+    m_hotkeyEdit->setEnabled(false);
+    m_hotkeyResetButton->setEnabled(false);
+    m_hotkeyDisableButton->setEnabled(false);
+    if (m_hotkeyLabel != nullptr) {
+        m_hotkeyLabel->clear();
+    }
+    setStatus(QStringLiteral("插件已停用。"));
 }

@@ -2,6 +2,7 @@
 
 #include "filesearch_panel.h"
 #include "filesearch_page.h"
+#include "filesearch_types.h"
 
 #include "litetools/plugin/IHostContext.h"
 
@@ -33,6 +34,44 @@ litetools::plugin::PluginMetadata readMetadataFromResource()
     return litetools::plugin::PluginMetadata::fromJson(document.object());
 }
 
+QStringList normalizedRoots(const QStringList& roots)
+{
+    QStringList result;
+    for (const QString& path : roots) {
+        const QString trimmed = path.trimmed();
+        if (!trimmed.isEmpty() && !result.contains(trimmed)) {
+            result.append(trimmed);
+        }
+    }
+    return result;
+}
+
+QStringList normalizedList(const QStringList& items)
+{
+    QStringList result;
+    for (const QString& item : items) {
+        const QString trimmed = item.trimmed();
+        if (!trimmed.isEmpty() && !result.contains(trimmed)) {
+            result.append(trimmed);
+        }
+    }
+    return result;
+}
+
+//! 把本次用到的目录并入最近历史：最近的在前，去重并裁剪长度
+QStringList mergedRecent(QStringList recent, const QStringList& used)
+{
+    for (const QString& root : used) {
+        recent.removeAll(root);
+        recent.prepend(root);
+    }
+
+    while (recent.size() > FileSearchPreferences::kMaxRecentRoots) {
+        recent.removeLast();
+    }
+    return recent;
+}
+
 } // namespace
 
 FileSearchPlugin::FileSearchPlugin(QObject* parent)
@@ -56,18 +95,19 @@ bool FileSearchPlugin::onInitialize(QString* errorMessage)
         return false;
     }
 
+    loadPreferences();
+
     const QString hotkeyText =
         host->storage()->value(QStringLiteral("hotkey/panel"), kDefaultHotkey).toString();
     m_panelHotkey = QKeySequence::fromString(hotkeyText, QKeySequence::PortableText);
 
-    // 阶段 2 先以用户主目录兜底；阶段 3 会把范围持久化到 settings
-    m_searchRoot = QDir::homePath();
-
     host->logger()->info(
-        QStringLiteral("初始化完成：无索引直接检索，默认范围 %1，唤出快捷键 %2。")
-            .arg(QDir::toNativeSeparators(m_searchRoot),
-                 m_panelHotkey.isEmpty() ? QStringLiteral("（未设置）")
-                                         : m_panelHotkey.toString(QKeySequence::NativeText)));
+        QStringLiteral("初始化完成：无索引直接检索；范围 %1 个，排除 %2 条，快捷键 %3。")
+            .arg(m_prefs.roots.size())
+            .arg(m_prefs.excludes.size())
+            .arg(m_panelHotkey.isEmpty()
+                     ? QStringLiteral("（未设置）")
+                     : m_panelHotkey.toString(QKeySequence::NativeText)));
     return true;
 }
 
@@ -118,30 +158,80 @@ QWidget* FileSearchPlugin::createPage(const QString& pageId, QWidget* parent)
 }
 
 // ---------------------------------------------------------------------------
-// FileSearchHost
+// 设置读写
 // ---------------------------------------------------------------------------
 
-QString FileSearchPlugin::searchRoot() const
+void FileSearchPlugin::loadPreferences()
 {
-    return m_searchRoot;
-}
-
-void FileSearchPlugin::setSearchRoot(const QString& root)
-{
-    if (!root.isEmpty()) {
-        m_searchRoot = root;
+    litetools::plugin::IHostContext* host = hostContext();
+    if (host == nullptr || host->storage() == nullptr) {
+        m_prefs.roots = QStringList{ QDir::homePath() };
+        return;
     }
+
+    litetools::plugin::IStorage* storage = host->storage();
+
+    m_prefs.roots = storage->value(QStringLiteral("prefs/roots")).toStringList();
+    if (m_prefs.roots.isEmpty()) {
+        m_prefs.roots = QStringList{ QDir::homePath() };
+    }
+
+    m_prefs.recentRoots = storage->value(QStringLiteral("prefs/recentRoots")).toStringList();
+    m_prefs.excludes = storage->value(QStringLiteral("prefs/excludes")).toStringList();
+    m_prefs.includeHidden =
+        storage->value(QStringLiteral("prefs/includeHidden"), false).toBool();
+    m_prefs.matchCase = storage->value(QStringLiteral("prefs/matchCase"), false).toBool();
+    m_prefs.typeFilter = storage->value(QStringLiteral("prefs/typeFilter"), 0).toInt();
+    m_prefs.extensions = storage->value(QStringLiteral("prefs/extensions")).toString();
+    m_prefs.maxResults =
+        storage->value(QStringLiteral("prefs/maxResults"), 2000).toInt();
 }
 
-void FileSearchPlugin::showQuickPanel()
+void FileSearchPlugin::persistPreferences()
 {
-    // 从页面按钮打开：没有外部目标窗口，面板只做检索与打开
-    showPanel();
+    litetools::plugin::IHostContext* host = hostContext();
+    if (host == nullptr || host->storage() == nullptr) {
+        return;
+    }
+
+    litetools::plugin::IStorage* storage = host->storage();
+    storage->setValue(QStringLiteral("prefs/roots"), m_prefs.roots);
+    storage->setValue(QStringLiteral("prefs/recentRoots"), m_prefs.recentRoots);
+    storage->setValue(QStringLiteral("prefs/excludes"), m_prefs.excludes);
+    storage->setValue(QStringLiteral("prefs/includeHidden"), m_prefs.includeHidden);
+    storage->setValue(QStringLiteral("prefs/matchCase"), m_prefs.matchCase);
+    storage->setValue(QStringLiteral("prefs/typeFilter"), m_prefs.typeFilter);
+    storage->setValue(QStringLiteral("prefs/extensions"), m_prefs.extensions);
+    storage->setValue(QStringLiteral("prefs/maxResults"), m_prefs.maxResults);
 }
 
-QString FileSearchPlugin::hotkeyStatus() const
+FileSearchPreferences FileSearchPlugin::preferences() const
 {
-    return m_hotkeyStatus;
+    return m_prefs;
+}
+
+void FileSearchPlugin::setPreferences(const FileSearchPreferences& prefs)
+{
+    FileSearchPreferences sanitized = prefs;
+    sanitized.roots = normalizedRoots(prefs.roots);
+    sanitized.excludes = normalizedList(prefs.excludes);
+    sanitized.typeFilter = qBound(0, prefs.typeFilter, 2);
+    sanitized.maxResults = qBound(FileSearchPreferences::kMinResults,
+                                  prefs.maxResults,
+                                  FileSearchPreferences::kMaxResults);
+
+    // 只有真实存在的目录才进历史，避免历史里堆满打错的路径
+    sanitized.recentRoots =
+        mergedRecent(m_prefs.recentRoots, filesearch::existingDirectories(sanitized.roots));
+
+    m_prefs = sanitized;
+    persistPreferences();
+}
+
+void FileSearchPlugin::clearRecentRoots()
+{
+    m_prefs.recentRoots.clear();
+    persistPreferences();
 }
 
 // ---------------------------------------------------------------------------
@@ -160,6 +250,11 @@ bool FileSearchPlugin::applyHotkey(QString* errorMessage)
             *errorMessage = m_hotkeyStatus;
         }
         return false;
+    }
+
+    if (m_hotkeySuspended) {
+        m_hotkeyStatus = QStringLiteral("编辑中：快捷键已暂停");
+        return true;
     }
 
     if (m_panelHotkey.isEmpty()) {
@@ -214,6 +309,66 @@ void FileSearchPlugin::unregisterHotkey()
     }
 }
 
+bool FileSearchPlugin::setPanelHotkey(const QKeySequence& sequence)
+{
+    if (sequence == m_panelHotkey && m_hotkeyRegistered) {
+        return true;
+    }
+
+    const QKeySequence previous = m_panelHotkey;
+    m_panelHotkey = sequence;
+
+    QString failure;
+    if (applyHotkey(&failure)) {
+        litetools::plugin::IHostContext* host = hostContext();
+        if (host != nullptr && host->storage() != nullptr) {
+            host->storage()->setValue(QStringLiteral("hotkey/panel"),
+                                      sequence.toString(QKeySequence::PortableText));
+        }
+        return true;
+    }
+
+    // 新组合不可用：回滚，避免用户"改一次就彻底没了"
+    m_panelHotkey = previous;
+    applyHotkey(nullptr);
+    m_hotkeyStatus = QStringLiteral("修改失败（已恢复原快捷键）：%1").arg(failure);
+
+    litetools::plugin::IHostContext* host = hostContext();
+    if (host != nullptr && host->notifier() != nullptr) {
+        host->notifier()->notify(QStringLiteral("文件搜索"),
+                                 QStringLiteral("快捷键修改失败：%1").arg(failure),
+                                 litetools::plugin::NotificationLevel::Warning);
+    }
+    return false;
+}
+
+void FileSearchPlugin::setHotkeySuspended(bool suspended)
+{
+    if (m_hotkeySuspended == suspended) {
+        return;
+    }
+
+    m_hotkeySuspended = suspended;
+    applyHotkey(nullptr);
+}
+
+QKeySequence FileSearchPlugin::panelHotkey() const
+{
+    return m_panelHotkey;
+}
+
+bool FileSearchPlugin::hotkeySupported() const
+{
+    litetools::plugin::IHostContext* host = hostContext();
+    return (host != nullptr) && (host->globalShortcut() != nullptr)
+           && host->globalShortcut()->isSupported();
+}
+
+QString FileSearchPlugin::hotkeyStatus() const
+{
+    return m_hotkeyStatus;
+}
+
 void FileSearchPlugin::onHotkeyTriggered()
 {
     if (hostContext() == nullptr) {
@@ -229,6 +384,11 @@ void FileSearchPlugin::onHotkeyTriggered()
     showPanel();
 }
 
+void FileSearchPlugin::showQuickPanel()
+{
+    showPanel();
+}
+
 void FileSearchPlugin::showPanel()
 {
     litetools::plugin::IHostContext* host = hostContext();
@@ -241,8 +401,8 @@ void FileSearchPlugin::showPanel()
     }
 
     m_panel->popupAt(QCursor::pos());
-    host->logger()->info(QStringLiteral("文件搜索面板已唤起（范围 %1）。")
-                             .arg(QDir::toNativeSeparators(m_searchRoot)));
+    host->logger()->info(
+        QStringLiteral("文件搜索面板已唤起（范围 %1 个）。").arg(m_prefs.roots.size()));
 }
 
 void FileSearchPlugin::hidePanel()
@@ -261,12 +421,4 @@ void FileSearchPlugin::destroyPanel()
     m_panel->shutdown();
     delete m_panel;
     m_panel = nullptr;
-}
-
-void FileSearchPlugin::persistSetting(const QString& key, const QVariant& value)
-{
-    litetools::plugin::IHostContext* host = hostContext();
-    if (host != nullptr && host->storage() != nullptr) {
-        host->storage()->setValue(key, value);
-    }
 }

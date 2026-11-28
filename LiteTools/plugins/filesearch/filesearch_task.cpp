@@ -83,6 +83,56 @@ QStringList normalizeExtensions(const QStringList& raw)
     return result;
 }
 
+/*!
+    \brief 排除规则。
+
+    纯名称（如 `node_modules`）按完整名称匹配；含 `*` / `?` 的按通配符匹配。
+    目录命中时整棵子树都不进入——这也是排除 `node_modules` 的意义。
+*/
+class ExcludeMatcher
+{
+public:
+    explicit ExcludeMatcher(const QStringList& patterns)
+    {
+        for (const QString& raw : patterns) {
+            const QString pattern = raw.trimmed();
+            if (pattern.isEmpty()) {
+                continue;
+            }
+
+            if (pattern.contains(QLatin1Char('*')) || pattern.contains(QLatin1Char('?'))) {
+                QRegularExpression regex(
+                    QRegularExpression::wildcardToRegularExpression(pattern),
+                    QRegularExpression::CaseInsensitiveOption);
+                if (regex.isValid()) {
+                    m_regexes.append(regex);
+                }
+            } else {
+                m_names.append(pattern.toLower());
+            }
+        }
+    }
+
+    bool isEmpty() const { return m_names.isEmpty() && m_regexes.isEmpty(); }
+
+    bool matches(const QString& name) const
+    {
+        if (m_names.contains(name.toLower())) {
+            return true;
+        }
+        for (const QRegularExpression& regex : m_regexes) {
+            if (regex.match(name).hasMatch()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+private:
+    QStringList m_names;
+    QList<QRegularExpression> m_regexes;
+};
+
 } // namespace
 
 FileSearchTask::FileSearchTask(quint64 searchId,
@@ -108,6 +158,7 @@ void FileSearchTask::run()
     clock.start();
 
     const NameMatcher matcher(m_query.keyword, m_query.matchCase);
+    const ExcludeMatcher excludes(m_query.excludePatterns);
     const QStringList extensions = normalizeExtensions(m_query.extensions);
     const int maxResults = qMax(1, m_query.maxResults);
 
@@ -123,7 +174,9 @@ void FileSearchTask::run()
     };
 
     QList<PendingDirectory> stack;
-    stack.append({ m_query.rootPath, 0 });
+    for (const QString& root : m_query.rootPaths) {
+        stack.append({ root, 0 });
+    }
 
     int scanned = 0;
     int matched = 0;
@@ -160,6 +213,11 @@ void FileSearchTask::run()
             }
 
             ++scanned;
+
+            // 排除项优先于一切：目录命中就整棵子树跳过，文件命中直接忽略
+            if (!excludes.isEmpty() && excludes.matches(info.fileName())) {
+                continue;
+            }
 
             if (isDir && !isLink
                 && (m_query.maxDepth <= 0 || current.depth + 1 <= m_query.maxDepth)) {

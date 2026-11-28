@@ -30,12 +30,11 @@ quint64 FileSearchEngine::start(const FileSearchQuery& query, QString* errorMess
         return fail(QStringLiteral("搜索范围为空。"));
     }
 
-    const QFileInfo root(query.rootPath);
-    if (!root.exists()) {
-        return fail(QStringLiteral("搜索范围不存在：%1").arg(query.rootPath));
-    }
-    if (!root.isDir()) {
-        return fail(QStringLiteral("搜索范围不是文件夹：%1").arg(query.rootPath));
+    // 允许部分根目录失效（例如移动硬盘没插），只要还有一个可用就继续
+    const QStringList roots = filesearch::existingDirectories(query.rootPaths);
+    if (roots.isEmpty()) {
+        return fail(QStringLiteral("搜索范围不存在：%1")
+                        .arg(query.rootPaths.join(QStringLiteral("; "))));
     }
 
     // 上一次检索可能还在跑：先停掉，避免两批结果混在一起
@@ -43,7 +42,10 @@ quint64 FileSearchEngine::start(const FileSearchQuery& query, QString* errorMess
 
     m_currentId = m_nextId++;
 
-    m_task = new FileSearchTask(m_currentId, query, this);
+    FileSearchQuery effective = query;
+    effective.rootPaths = roots;
+
+    m_task = new FileSearchTask(m_currentId, effective, this);
     connect(m_task, &FileSearchTask::batchReady,
             this, &FileSearchEngine::batchReady);
     connect(m_task, &FileSearchTask::progressChanged,

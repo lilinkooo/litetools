@@ -29,6 +29,7 @@ HEADERS += \
     filesearch_page.h \
     filesearch_panel.h \
     filesearch_plugin.h \
+    filesearch_preferences.h \
     filesearch_task.h \
     filesearch_types.h
 
