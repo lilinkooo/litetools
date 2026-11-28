@@ -7,8 +7,8 @@
 
 | 步骤 | 内容 |
 |---|---|
-| 步骤 4（已完成） | `hello`：只验证插件契约能编译（实现 `IPlugin` + `IPageProvider`）；**宿主尚未加载** |
-| 步骤 5 | 实现 `PluginManager`（扫描 `LiteTools_x64/plugins/`、校验 IID/apiVersion/依赖、启停） |
+| 步骤 4（已完成） | `hello`：验证插件契约能编译（实现 `IPlugin` + `IPageProvider`） |
+| 步骤 5（已实现，待验证） | `PluginManager`：扫描 `LiteTools_x64/plugins/`、校验 IID/apiVersion/依赖/重复 id、实例化并注册；**尚未 initialize/activate** |
 | 步骤 6 | 宿主上下文与事件总线接入，`hello` 页面出现在导航 |
 | 步骤 10 | `clipboard` 真实工具插件 |
 

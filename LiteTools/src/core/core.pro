@@ -18,6 +18,7 @@ CONFIG  += staticlib
 
 # 必须在引用 BIN_DIR 之前 include：BIN_DIR / LT_DEPS_DIR 在 common.pri 中定义
 include(../../common.pri)
+include(../../src/pluginsdk/pluginsdk.pri)
 
 TARGET  = litetools_core
 DESTDIR = $$BIN_DIR
@@ -37,7 +38,8 @@ HEADERS += \
     db/database.h \
     db/migrations.h \
     log/logger.h \
-    paths/app_paths.h
+    paths/app_paths.h \
+    plugin/plugin_manager.h
 
 SOURCES += \
     app/application.cpp \
@@ -47,4 +49,5 @@ SOURCES += \
     db/database.cpp \
     db/migrations.cpp \
     log/logger.cpp \
-    paths/app_paths.cpp
+    paths/app_paths.cpp \
+    plugin/plugin_manager.cpp

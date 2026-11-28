@@ -7,6 +7,7 @@
 #include "db/migrations.h"
 #include "log/logger.h"
 #include "paths/app_paths.h"
+#include "plugin/plugin_manager.h"
 #include "version.h"
 
 #include <QApplication>
@@ -21,6 +22,7 @@ namespace {
 
 const QString kAppCategory = QStringLiteral("lt.app");
 const QString kDbCategory = QStringLiteral("lt.db");
+const QString kPluginCategory = QStringLiteral("lt.plugin.loader");
 
 } // namespace
 
@@ -32,7 +34,11 @@ Application::Application(QApplication* app, QObject* parent)
 
 Application::~Application()
 {
-    // 析构顺序即资源释放顺序：设置 -> 数据库 -> 单实例（释放锁/套接字） -> 日志
+    // 析构顺序即资源释放顺序：插件 -> 设置 -> 数据库 -> 单实例（释放锁/套接字） -> 日志
+    if (m_plugins) {
+        logInfo(kPluginCategory, QStringLiteral("卸载插件。"));
+        m_plugins.reset();
+    }
     m_settings.reset();
     if (m_database) {
         m_database->close();
@@ -166,6 +172,29 @@ Application::InitResult Application::initialize(QString* errorMessage)
         } else {
             logWarn(kAppCategory, QStringLiteral("清空本地设置失败。"));
         }
+    }
+
+    // ---------------------------------------------------------------- 插件
+    // 步骤 5：只做发现、校验、实例化与注册；initialize/activate 在步骤 6 接入。
+    m_plugins = std::make_unique<PluginManager>(m_paths->pluginsDir());
+    const PluginManager::ScanSummary pluginSummary = m_plugins->scanAndLoad();
+
+    logInfo(kPluginCategory,
+            QStringLiteral("插件扫描完成：候选 %1，加载 %2，拒绝 %3")
+                .arg(pluginSummary.candidates)
+                .arg(pluginSummary.loaded)
+                .arg(pluginSummary.rejected));
+
+    const QList<PluginDescriptor> loadedPlugins = m_plugins->descriptors();
+    for (const PluginDescriptor& descriptor : loadedPlugins) {
+        logInfo(kPluginCategory,
+                QStringLiteral("插件就绪：%1（%2）v%3，能力：%4")
+                    .arg(descriptor.metadata.name,
+                         descriptor.id,
+                         descriptor.metadata.version,
+                         descriptor.capabilities.isEmpty()
+                             ? QStringLiteral("无")
+                             : descriptor.capabilities.join(QStringLiteral(", "))));
     }
 
     logInfo(kAppCategory, QStringLiteral("初始化完成。"));

@@ -12,6 +12,7 @@ namespace litetools {
 
 class AppPaths;
 class Database;
+class PluginManager;
 class SettingsStore;
 class SingleInstance;
 struct CommandLineOptions;
@@ -51,6 +52,9 @@ public:
     //! 路径集合（初始化成功后非空）
     const AppPaths* paths() const { return m_paths.get(); }
 
+    //! 插件管理器（初始化成功后非空）
+    PluginManager* plugins() const { return m_plugins.get(); }
+
     //! 是否处于降级模式（日志或数据库不可用）
     bool isDegraded() const { return m_degraded; }
 
@@ -67,6 +71,7 @@ private:
     std::unique_ptr<AppPaths> m_paths;
     std::unique_ptr<Database> m_database;
     std::unique_ptr<SettingsStore> m_settings;
+    std::unique_ptr<PluginManager> m_plugins;
     std::unique_ptr<SingleInstance> m_instance;
     bool m_loggerInstalled = false;
     bool m_degraded = false;
