@@ -13,6 +13,7 @@ namespace litetools {
 namespace {
 
 const QString kLogCategory = QStringLiteral("lt.app");
+const QByteArray kShortcutCommandPrefix = QByteArrayLiteral("SHORTCUT ");
 
 } // namespace
 
@@ -42,6 +43,11 @@ QString SingleInstance::makeServerName(const QString& dataDir)
     const QByteArray digest = QCryptographicHash::hash(
         dataDir.toUtf8(), QCryptographicHash::Sha1).toHex().left(16);
     return QStringLiteral("LiteTools-%1").arg(QString::fromLatin1(digest));
+}
+
+QString SingleInstance::makeShortcutCommand(int ownerId)
+{
+    return QStringLiteral("SHORTCUT %1").arg(ownerId);
 }
 
 SingleInstance::AcquireResult SingleInstance::acquire(QString* errorMessage)
@@ -85,15 +91,32 @@ SingleInstance::AcquireResult SingleInstance::acquire(QString* errorMessage)
 
 bool SingleInstance::notifyPrimary(int timeoutMs)
 {
+    return notifyPrimary(QStringLiteral("ACTIVATE"), timeoutMs);
+}
+
+bool SingleInstance::notifyPrimary(const QString& command, int timeoutMs)
+{
     QLocalSocket socket;
     socket.connectToServer(m_serverName);
     if (!socket.waitForConnected(timeoutMs)) {
         return false;
     }
 
-    socket.write("ACTIVATE\n");
-    socket.flush();
-    socket.waitForBytesWritten(timeoutMs);
+    QByteArray payload = command.trimmed().toUtf8();
+    if (payload.isEmpty()) {
+        payload = QByteArrayLiteral("ACTIVATE");
+    }
+    payload.append('\n');
+
+    if (socket.write(payload) != payload.size()) {
+        socket.abort();
+        return false;
+    }
+    if (!socket.waitForBytesWritten(timeoutMs)) {
+        socket.abort();
+        return false;
+    }
+
     socket.disconnectFromServer();
     if (socket.state() != QLocalSocket::UnconnectedState) {
         socket.waitForDisconnected(timeoutMs);
@@ -114,9 +137,26 @@ void SingleInstance::onNewConnection()
         }
 
         socket->waitForReadyRead(100);
-        socket->readAll();
+        const QByteArray payload = socket->readAll().trimmed();
         socket->disconnectFromServer();
         socket->deleteLater();
+
+        if (payload.startsWith(kShortcutCommandPrefix)) {
+            bool ok = false;
+            const int ownerId =
+                payload.mid(kShortcutCommandPrefix.size()).trimmed().toInt(&ok);
+            if (!ok || ownerId <= 0) {
+                logWarn(kLogCategory,
+                        QStringLiteral("收到无效的外部快捷键请求：%1")
+                            .arg(QString::fromUtf8(payload)));
+                continue;
+            }
+
+            logInfo(kLogCategory,
+                    QStringLiteral("收到外部快捷键触发请求（owner=%1）。").arg(ownerId));
+            emit shortcutRequested(ownerId);
+            continue;
+        }
 
         emit activationRequested();
     }

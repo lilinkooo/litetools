@@ -46,6 +46,20 @@ public:
     bool isSupported() const override;
     QString backendName() const override;
 
+    /*!
+        \brief 按 owner id 触发一个已注册的快捷键回调。
+
+        这是"外部快捷键桥"的统一入口：某些桌面（典型是 Wayland）不允许应用
+        直接抓取全局按键，只能由桌面环境把按键映射成一条命令。命令通过单实例
+        通道把 owner id 传回主进程后，由这里找到对应插件的回调并执行。
+
+        \param ownerId registerShortcut() 内部分配给本服务的编号（从 1 开始）
+        \return 找到并执行了回调返回 true；没有对应注册返回 false
+
+        \note 回调在 GUI 线程执行；若从非 GUI 线程调用，会切回 GUI 线程。
+    */
+    static bool triggerShortcut(int ownerId);
+
 private:
     struct Impl;
     static int nextOwnerId();

@@ -10,6 +10,7 @@ namespace litetools {
     \brief 启动参数。
 
     只保留"影响初始化顺序"的开关；业务参数（如打开某个工具）在插件体系完成后再加。
+    `--invoke-shortcut` 是例外：它是桌面快捷键桥回传 owner id 的内部通道。
 */
 struct CommandLineOptions
 {
@@ -22,6 +23,9 @@ struct CommandLineOptions
     bool listPlugins = false;        //!< --list-plugins：列出插件后退出
     QStringList disablePlugins;      //!< --disable-plugin <id>（可重复）
     QStringList enablePlugins;       //!< --enable-plugin <id>（可重复）
+
+    //! --invoke-shortcut <owner>：外部桌面快捷键桥调用，按 owner id 触发回调
+    int invokeShortcutOwner = 0;
 };
 
 /*!

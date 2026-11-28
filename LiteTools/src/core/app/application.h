@@ -90,6 +90,9 @@ private:
     //! 安装日志；失败不致命，但要记录并降级
     bool setUpLogging(QString* errorMessage);
 
+    //! 本进程作为"被外部快捷键启动"的主实例时，等插件就绪后再触发
+    void triggerPendingShortcut();
+
     QApplication* m_app = nullptr;
     std::unique_ptr<CommandLineOptions> m_options;
     std::unique_ptr<AppPaths> m_paths;
@@ -102,6 +105,7 @@ private:
     std::unique_ptr<PluginManager> m_plugins;
     std::unique_ptr<SingleInstance> m_instance;
     QWidget* m_hostWindow = nullptr;
+    int m_pendingShortcutOwner = 0;
     bool m_loggerInstalled = false;
     bool m_degraded = false;
 };

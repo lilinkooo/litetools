@@ -12,6 +12,7 @@
 #include "plugin/page_registry.h"
 #include "plugin/plugin_manager.h"
 #include "plugin/plugin_state_store.h"
+#include "platform/global_shortcut.h"
 #include "theme/theme_manager.h"
 #include "version.h"
 
@@ -22,6 +23,7 @@
 #include <QStyle>
 #include <QStyleFactory>
 #include <QTextStream>
+#include <QTimer>
 
 #include <cstdio>
 
@@ -157,11 +159,49 @@ Application::InitResult Application::initialize(QString* errorMessage)
     case SingleInstance::AcquireResult::Primary:
         connect(m_instance.get(), &SingleInstance::activationRequested,
                 this, &Application::activationRequested);
+        connect(m_instance.get(), &SingleInstance::shortcutRequested,
+                this, [](int ownerId) {
+                    if (!GlobalShortcutService::triggerShortcut(ownerId)) {
+                        logWarn(kAppCategory,
+                                QStringLiteral("外部快捷键请求未能触发（owner=%1）。")
+                                    .arg(ownerId));
+                    }
+                });
+        if (m_options->invokeShortcutOwner > 0) {
+            // 没有已运行实例时，外部快捷键会把程序本身拉起来：
+            // 先记下请求，等 startPlugins() 完成注册后再触发。
+            m_pendingShortcutOwner = m_options->invokeShortcutOwner;
+            logInfo(kAppCategory,
+                    QStringLiteral("本次启动由外部快捷键触发，将在插件就绪后执行"
+                                   "（owner=%1）。")
+                        .arg(m_pendingShortcutOwner));
+        }
         break;
-    case SingleInstance::AcquireResult::Secondary:
-        logInfo(kAppCategory, QStringLiteral("已有实例在运行，已请求其激活窗口。"));
-        m_instance->notifyPrimary();
+    case SingleInstance::AcquireResult::Secondary: {
+        const bool shortcutRequest = (m_options->invokeShortcutOwner > 0);
+        const QString command =
+            shortcutRequest
+                ? SingleInstance::makeShortcutCommand(m_options->invokeShortcutOwner)
+                : QStringLiteral("ACTIVATE");
+        const bool notified = m_instance->notifyPrimary(command);
+        if (shortcutRequest) {
+            logInfo(kAppCategory,
+                    QStringLiteral("已有实例在运行，已转交外部快捷键请求"
+                                   "（owner=%1，%2）。")
+                        .arg(m_options->invokeShortcutOwner)
+                        .arg(notified ? QStringLiteral("已送达")
+                                      : QStringLiteral("未送达")));
+        } else {
+            logInfo(kAppCategory,
+                    QStringLiteral("已有实例在运行，已请求其激活窗口（%1）。")
+                        .arg(notified ? QStringLiteral("已送达") : QStringLiteral("未送达")));
+        }
+        if (!notified) {
+            logWarn(kAppCategory,
+                    QStringLiteral("无法通过单实例通道通知已运行实例。"));
+        }
         return InitResult::AlreadyRunning;
+    }
     case SingleInstance::AcquireResult::Failed:
         if (errorMessage != nullptr) {
             *errorMessage = instanceError;
@@ -341,6 +381,12 @@ void Application::startPlugins(QWidget* hostWindow)
                 .arg(summary.failed)
                 .arg(summary.pages));
 
+    // 由外部快捷键拉起程序时，快捷键回调要等插件注册完成后才能执行；
+    // 再延后到事件循环启动之后，避免主窗口的 show() 抢走面板的焦点。
+    if (m_pendingShortcutOwner > 0) {
+        QTimer::singleShot(0, this, [this]() { triggerPendingShortcut(); });
+    }
+
     if (m_pages == nullptr) {
         return;
     }
@@ -350,6 +396,23 @@ void Application::startPlugins(QWidget* hostWindow)
         logInfo(kUiCategory,
                 QStringLiteral("页面已注册：%1（%2，插件 %3）")
                     .arg(page.descriptor.title, page.descriptor.id, page.pluginId));
+    }
+}
+
+void Application::triggerPendingShortcut()
+{
+    if (m_pendingShortcutOwner <= 0) {
+        return;
+    }
+
+    const int ownerId = m_pendingShortcutOwner;
+    m_pendingShortcutOwner = 0;
+
+    if (!GlobalShortcutService::triggerShortcut(ownerId)) {
+        logWarn(kAppCategory,
+                QStringLiteral("外部快捷键启动请求没有可执行的回调（owner=%1）；"
+                               "对应插件可能未启用或注册失败。")
+                    .arg(ownerId));
     }
 }
 

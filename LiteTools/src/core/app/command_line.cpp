@@ -53,6 +53,13 @@ bool parseCommandLine(CommandLineOptions* options, QString* errorMessage)
         QStringLiteral("启用指定插件（可重复），状态写入本地数据库"),
         QStringLiteral("id"));
 
+    // 内部选项：桌面环境把全局快捷键映射成命令后，用 owner id 唤醒主进程。
+    // 普通用户不需要直接使用；日志中的 "owner=..." 就是它的值。
+    const QCommandLineOption invokeShortcutOption(
+        QStringLiteral("invoke-shortcut"),
+        QStringLiteral("内部使用：按 owner id 触发已注册的全局快捷键"),
+        QStringLiteral("owner"));
+
     parser.addOption(verboseOption);
     parser.addOption(portableOption);
     parser.addOption(resetConfigOption);
@@ -61,6 +68,7 @@ bool parseCommandLine(CommandLineOptions* options, QString* errorMessage)
     parser.addOption(listPluginsOption);
     parser.addOption(disablePluginOption);
     parser.addOption(enablePluginOption);
+    parser.addOption(invokeShortcutOption);
 
     if (!parser.parse(QCoreApplication::arguments())) {
         if (errorMessage != nullptr) {
@@ -86,6 +94,18 @@ bool parseCommandLine(CommandLineOptions* options, QString* errorMessage)
     options->listPlugins = parser.isSet(listPluginsOption);
     options->disablePlugins = parser.values(disablePluginOption);
     options->enablePlugins = parser.values(enablePluginOption);
+
+    if (parser.isSet(invokeShortcutOption)) {
+        bool ok = false;
+        const int owner = parser.value(invokeShortcutOption).toInt(&ok);
+        if (!ok || owner <= 0) {
+            if (errorMessage != nullptr) {
+                *errorMessage = QStringLiteral("--invoke-shortcut 需要一个正整数 owner id。");
+            }
+            return false;
+        }
+        options->invokeShortcutOwner = owner;
+    }
 
     return true;
 }

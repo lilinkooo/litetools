@@ -1,5 +1,6 @@
 #include "platform/global_shortcut.h"
 
+#include "log/logger.h"
 #include "platform/session.h"
 #include "platform/x11_runtime.h"
 
@@ -7,6 +8,7 @@
 #include <QByteArray>
 #include <QCoreApplication>
 #include <QHash>
+#include <QMetaObject>
 #include <QMutex>
 #include <QMutexLocker>
 #include <QSharedPointer>
@@ -36,6 +38,46 @@ struct GlobalShortcutService::Impl
     //! Windows: RegisterHotKey 返回的 id；其它平台不用
     int nativeId = 0;
 };
+
+namespace {
+
+const QString kShortcutLogCategory = QStringLiteral("lt.platform.shortcut");
+
+/*!
+    \brief 进程级"owner id -> 回调"注册表。
+
+    原生后端（Win32 / X11）自己也会保存回调，但 Wayland 等"外部快捷键桥"
+    只能把命令传回主进程，主进程需要一个不依赖平台后端的入口找到对应插件。
+    注册表只保存回调副本，不持有插件的生命周期。
+*/
+QHash<int, std::function<void()>>& externalShortcutCallbacks()
+{
+    static QHash<int, std::function<void()>> callbacks;
+    return callbacks;
+}
+
+QMutex& externalShortcutMutex()
+{
+    static QMutex mutex;
+    return mutex;
+}
+
+void rememberExternalShortcut(int ownerId, const std::function<void()>& callback)
+{
+    if (ownerId <= 0 || !callback) {
+        return;
+    }
+    QMutexLocker locker(&externalShortcutMutex());
+    externalShortcutCallbacks().insert(ownerId, callback);
+}
+
+void forgetExternalShortcut(int ownerId)
+{
+    QMutexLocker locker(&externalShortcutMutex());
+    externalShortcutCallbacks().remove(ownerId);
+}
+
+} // namespace
 
 #ifdef Q_OS_WIN
 namespace {
@@ -805,6 +847,9 @@ bool GlobalShortcutService::registerShortcut(const QKeySequence& sequence,
         return false;
     }
 
+    // 原生后端会拿走回调；外部快捷键桥需要一份独立副本，按 owner id 查找。
+    const std::function<void()> externalCallback = onTriggered;
+
 #if defined(Q_OS_WIN)
     const int id = HotkeyRouter::instance().add(sequence, std::move(onTriggered),
                                                errorMessage);
@@ -813,6 +858,12 @@ bool GlobalShortcutService::registerShortcut(const QKeySequence& sequence,
     }
     m_impl->nativeId = id;
     m_shortcut = sequence;
+    rememberExternalShortcut(m_impl->ownerId, externalCallback);
+    logInfo(kShortcutLogCategory,
+            QStringLiteral("已注册全局快捷键 %1（owner=%2，后端=%3）")
+                .arg(sequence.toString(QKeySequence::NativeText))
+                .arg(m_impl->ownerId)
+                .arg(backendName()));
     return true;
 #elif defined(Q_OS_LINUX)
     if (!isSupported()) {
@@ -832,10 +883,17 @@ bool GlobalShortcutService::registerShortcut(const QKeySequence& sequence,
         return false;
     }
     m_shortcut = sequence;
+    rememberExternalShortcut(m_impl->ownerId, externalCallback);
+    logInfo(kShortcutLogCategory,
+            QStringLiteral("已注册全局快捷键 %1（owner=%2，后端=%3）")
+                .arg(sequence.toString(QKeySequence::NativeText))
+                .arg(m_impl->ownerId)
+                .arg(backendName()));
     return true;
 #else
     Q_UNUSED(sequence)
     Q_UNUSED(onTriggered)
+    Q_UNUSED(externalCallback)
     if (errorMessage != nullptr) {
         *errorMessage = QStringLiteral("当前平台不支持全局快捷键。");
     }
@@ -846,6 +904,7 @@ bool GlobalShortcutService::registerShortcut(const QKeySequence& sequence,
 void GlobalShortcutService::unregisterShortcut()
 {
     m_shortcut = QKeySequence();
+    forgetExternalShortcut(m_impl->ownerId);
 
 #if defined(Q_OS_WIN)
     if (m_impl->nativeId != 0) {
@@ -855,6 +914,48 @@ void GlobalShortcutService::unregisterShortcut()
 #elif defined(Q_OS_LINUX)
     X11HotkeyThread::instance().unregisterHotkey(m_impl->ownerId);
 #endif
+}
+
+bool GlobalShortcutService::triggerShortcut(int ownerId)
+{
+    if (ownerId <= 0) {
+        return false;
+    }
+
+    std::function<void()> callback;
+    {
+        QMutexLocker locker(&externalShortcutMutex());
+        callback = externalShortcutCallbacks().value(ownerId);
+    }
+
+    if (!callback) {
+        logInfo(kShortcutLogCategory,
+                QStringLiteral("外部快捷键请求没有对应的回调：owner=%1（插件可能已停用）")
+                    .arg(ownerId));
+        return false;
+    }
+
+    QCoreApplication* application = QCoreApplication::instance();
+    if (application == nullptr) {
+        logWarn(kShortcutLogCategory,
+                QStringLiteral("外部快捷键请求无法执行：QCoreApplication 不存在。"));
+        return false;
+    }
+
+    logInfo(kShortcutLogCategory,
+            QStringLiteral("外部快捷键触发：owner=%1").arg(ownerId));
+
+    if (QThread::currentThread() == application->thread()) {
+        callback();
+        return true;
+    }
+
+    if (!QMetaObject::invokeMethod(application, callback, Qt::QueuedConnection)) {
+        logWarn(kShortcutLogCategory,
+                QStringLiteral("外部快捷键请求无法投递到 GUI 线程：owner=%1").arg(ownerId));
+        return false;
+    }
+    return true;
 }
 
 bool GlobalShortcutService::isSupported() const
